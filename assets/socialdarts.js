@@ -1,0 +1,757 @@
+/* Bombardiers social night. Shares the Set Doubles roster (localStorage "darts_players"). */
+(function () {
+  var SCHED = window.SocialDartsSchedule;
+  var NIGHT_KEY = "bombardiers_social_night";
+  var PLAYERS_KEY = "darts_players";
+  var THEME_KEY = "darts_dark_mode";
+  var root = document.getElementById("root");
+
+  var modal = null;
+  var copyNote = "";
+
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  function todayISO() {
+    var d = new Date();
+    var z = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate());
+  }
+
+  function dateLabel(iso) {
+    var parts = String(iso || "").split("-").map(Number);
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return iso || "";
+    var dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    try {
+      return dt.toLocaleDateString("en-AU", {
+        weekday: "short", day: "numeric", month: "short", year: "numeric"
+      });
+    } catch (e) {
+      return iso;
+    }
+  }
+
+  function loadRoster() {
+    try {
+      var raw = localStorage.getItem(PLAYERS_KEY);
+      return SCHED.resolveRoster(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      return SCHED.resolveRoster(null);
+    }
+  }
+
+  function clamp(n, min, max, fallback) {
+    if (!isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  }
+
+  function blankState(roster) {
+    return {
+      version: 1,
+      date: todayISO(),
+      roundsRequested: 10,
+      boards: 2,
+      selected: roster.slice(),
+      guests: [],
+      seed: 1,
+      schedule: null,
+      results: {},
+      roundFocus: 0
+    };
+  }
+
+  function sanitiseState(data, roster) {
+    var base = blankState(roster);
+    if (!data || data.version !== 1) return base;
+    base.date = typeof data.date === "string" && data.date ? data.date : base.date;
+    base.roundsRequested = clamp(data.roundsRequested, 1, 30, 10);
+    base.boards = clamp(data.boards, 1, 8, 2);
+    base.selected = Array.isArray(data.selected)
+      ? data.selected.filter(function (name) { return typeof name === "string"; })
+      : base.selected;
+    base.guests = Array.isArray(data.guests)
+      ? data.guests.filter(function (name) { return typeof name === "string" && name.trim(); }).map(function (name) { return name.trim(); })
+      : [];
+    base.seed = (data.seed >>> 0) || 1;
+    if (data.schedule && Array.isArray(data.schedule.rounds) && Array.isArray(data.schedule.players)) {
+      base.schedule = data.schedule;
+    }
+    base.results = data.results && typeof data.results === "object" ? data.results : {};
+    base.roundFocus = clamp(data.roundFocus, 0, 40, 0);
+    return base;
+  }
+
+  function loadState(roster) {
+    try {
+      var raw = localStorage.getItem(NIGHT_KEY);
+      if (!raw) return blankState(roster);
+      return sanitiseState(JSON.parse(raw), roster);
+    } catch (e) {
+      return blankState(roster);
+    }
+  }
+
+  var state = loadState(loadRoster());
+
+  function save() {
+    try {
+      localStorage.setItem(NIGHT_KEY, JSON.stringify(state));
+    } catch (e) { /* private mode */ }
+  }
+
+  function isDark() {
+    return document.documentElement.classList.contains("dark");
+  }
+
+  function presentNames() {
+    var roster = loadRoster();
+    var picked = {};
+    state.selected.forEach(function (name) { picked[name] = 1; });
+    var names = roster.filter(function (name) { return picked[name]; });
+    state.guests.forEach(function (guest) {
+      var exists = names.some(function (name) { return name.toLowerCase() === guest.toLowerCase(); });
+      if (!exists) names.push(guest);
+    });
+    return names;
+  }
+
+  function sameSet(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    var seen = {};
+    b.forEach(function (name) { seen[name] = 1; });
+    return a.every(function (name) { return seen[name]; });
+  }
+
+  function drawIsStale() {
+    if (!state.schedule) return false;
+    if (!sameSet(presentNames(), state.schedule.players || [])) return true;
+    return (state.roundsRequested | 0) !== (state.schedule.requestedRounds | 0);
+  }
+
+  function resultCount() {
+    var n = 0;
+    Object.keys(state.results).forEach(function (key) {
+      var result = state.results[key];
+      if (result && (result.winner === "home" || result.winner === "away")) n++;
+    });
+    return n;
+  }
+
+  function matchCount(schedule) {
+    var n = 0;
+    (schedule.rounds || []).forEach(function (round) { n += round.matches.length; });
+    return n;
+  }
+
+  function relabel(schedule, boards) {
+    var count = Math.max(1, boards | 0);
+    return {
+      players: schedule.players,
+      rounds: schedule.rounds.map(function (round) {
+        return {
+          byes: round.byes.slice(),
+          matches: round.matches.map(function (match, i) {
+            return {
+              home: match.home.slice(),
+              away: match.away.slice(),
+              board: (i % count) + 1,
+              wave: Math.floor(i / count) + 1
+            };
+          })
+        };
+      }),
+      requestedRounds: schedule.requestedRounds,
+      boards: count,
+      seed: schedule.seed,
+      upperBound: schedule.upperBound,
+      limited: schedule.limited,
+      message: schedule.message
+    };
+  }
+
+  function boardLabel(round, match) {
+    var multi = round.matches.some(function (item) { return item.wave > 1; });
+    var label = "Board " + match.board;
+    return multi ? label + " · game " + match.wave : label;
+  }
+
+  function focusedRound() {
+    if (!state.schedule || !state.schedule.rounds.length) return 0;
+    var max = state.schedule.rounds.length - 1;
+    var focus = state.roundFocus | 0;
+    if (focus < 0 || focus > max) return 0;
+    return focus;
+  }
+
+  function render() {
+    var y = window.scrollY;
+    var active = document.activeElement;
+    var isField = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+    var id = isField ? active.id : "";
+    var start = isField ? active.selectionStart : null;
+    var end = isField ? active.selectionEnd : null;
+    root.innerHTML = view();
+    if (id) {
+      var el = document.getElementById(id);
+      if (el) {
+        el.focus();
+        if (start != null && el.setSelectionRange) {
+          try { el.setSelectionRange(start, end); } catch (e) { /* number inputs */ }
+        }
+      }
+    }
+    window.scrollTo(0, y);
+  }
+
+  function view() {
+    var roster = loadRoster();
+    var present = presentNames();
+    var rows = state.schedule ? SCHED.scoreNight(state.schedule, state.results) : [];
+    var dark = isDark();
+    return ''
+      + '<div class="min-h-screen bg-gray-50 p-4 md:p-8">'
+      + '<div class="social-page space-y-4">'
+      + header(dark)
+      + rulesCard()
+      + playersCard(roster, present)
+      + settingsCard(present)
+      + banners()
+      + (state.schedule && state.schedule.rounds.length ? scoreStrip(rows) : "")
+      + roundCard()
+      + leaderboardCard(rows)
+      + actionsCard()
+      + printSheet(rows)
+      + modalView()
+      + "</div></div>";
+  }
+
+  function header(dark) {
+    return ''
+      + '<header class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">'
+      + '<div class="association-brand">'
+      + '<img class="association-logo" src="assets/balmain-darts-logo.png" alt="Balmain and Districts Amateur Darts Association tiger logo">'
+      + "<div>"
+      + '<div class="association-name">Balmain &amp; Districts Amateur Darts Association</div>'
+      + '<h1>Social Night</h1>'
+      + '<p class="social-kicker">Bombardiers · 601, double out</p>'
+      + "</div></div>"
+      + '<div class="flex flex-wrap items-center gap-2 no-print">'
+      + '<a class="main-site-link px-3 py-2 rounded-2xl border" href="index.html">← Newclear</a>'
+      + '<a class="main-site-link px-3 py-2 rounded-2xl border" href="setdoubles.html">Set Doubles</a>'
+      + '<button type="button" class="px-3 py-2 rounded-2xl border" data-action="theme" aria-pressed="' + (dark ? "true" : "false") + '">'
+      + (dark ? "☀ Light" : "☾ Dark")
+      + "</button></div></header>";
+  }
+
+  function rulesCard() {
+    return ''
+      + '<section class="card">'
+      + '<h2>' + esc(dateLabel(state.date) || "Tonight") + "</h2>"
+      + '<p class="lede">Everyone plays doubles. Partners rotate, and nobody pairs with the same person twice. Several boards can run at once. A bye is only there so the numbers work, and it scores nothing.</p>'
+      + '<div class="rules" aria-label="Scoring">'
+      + '<span class="rule-chip">Win 3</span>'
+      + '<span class="rule-chip">Loss on a double 2</span>'
+      + '<span class="rule-chip">Other loss 1</span>'
+      + '<span class="rule-chip">Bye 0</span>'
+      + "</div></section>";
+  }
+
+  function playersCard(roster, present) {
+    var guestChips = state.guests.map(function (guest) {
+      return '<button type="button" class="chip" data-action="remove-guest" data-name="' + esc(guest) + '">'
+        + esc(guest) + " ×</button>";
+    }).join("");
+    var checks = roster.map(function (name) {
+      var on = state.selected.indexOf(name) !== -1;
+      return '<label class="check-row"><input type="checkbox" data-action="toggle-player" data-name="'
+        + esc(name) + '"' + (on ? " checked" : "") + "> " + esc(name) + "</label>";
+    }).join("");
+    return ''
+      + '<section class="card no-print">'
+      + '<div class="row-between"><h2>Who’s here</h2><span class="count-pill">' + present.length + " tonight</span></div>"
+      + '<p class="hint">Same names as Set Doubles on this device. <a href="setdoubles.html">Edit the saved list there</a>. Untick anyone who isn’t in.</p>'
+      + '<div class="text-actions">'
+      + '<button type="button" class="secondary" data-action="select-all">Tick all</button>'
+      + '<button type="button" class="secondary" data-action="select-none">Untick all</button>'
+      + "</div>"
+      + '<div class="player-list">' + checks + "</div>"
+      + '<form class="guest-form" data-action="add-guest">'
+      + '<label class="sr-only" for="guest-name">Guest name</label>'
+      + '<input id="guest-name" name="guest" maxlength="40" placeholder="Add a guest" autocomplete="off" enterkeyhint="done">'
+      + '<button type="submit">Add guest</button>'
+      + "</form>"
+      + (guestChips ? '<div class="chips">' + guestChips + "</div>" : "")
+      + "</section>";
+  }
+
+  function settingsCard(present) {
+    var label = state.schedule && state.schedule.rounds.length ? "Regenerate draw" : "Generate draw";
+    return ''
+      + '<section class="card no-print">'
+      + '<h2>The night</h2>'
+      + '<div class="fields">'
+      + '<div class="field"><label for="night-date">Date</label>'
+      + '<input id="night-date" type="date" value="' + esc(state.date) + '"></div>'
+      + '<div class="field"><label for="rounds">Rounds</label>'
+      + '<input id="rounds" type="number" inputmode="numeric" min="1" max="30" value="' + esc(state.roundsRequested) + '"></div>'
+      + '<div class="field"><label for="boards">Boards</label>'
+      + '<input id="boards" type="number" inputmode="numeric" min="1" max="8" value="' + esc(state.boards) + '"></div>'
+      + "</div>"
+      + '<button type="button" class="primary-block" data-action="generate"' + (present.length < 4 ? " disabled" : "") + ">"
+      + label + "</button>"
+      + '<p class="hint spaced">Default is 10 rounds. Each round is one leg of 601 per player, or a bye when the numbers aren’t a multiple of 4. '
+      + present.length + (present.length === 1 ? " player is" : " players are") + " ticked.</p>"
+      + "</section>";
+  }
+
+  function banners() {
+    var html = "";
+    if (state.schedule && state.schedule.message) {
+      html += '<div class="banner" role="status">' + esc(state.schedule.message) + "</div>";
+    }
+    if (drawIsStale()) {
+      html += '<div class="banner quiet" role="status">Who’s here, or the number of rounds, has changed. Regenerate to build a new draw. Scores stay until you do.</div>';
+    }
+    if (!state.schedule && presentNames().length < 4) {
+      html += '<div class="banner quiet">Tick at least 4 players to make a doubles match.</div>';
+    }
+    return html;
+  }
+
+  function scoreStrip(rows) {
+    var schedule = state.schedule;
+    var done = resultCount();
+    var total = matchCount(schedule);
+    var top = rows.slice(0, 3).map(function (row, i) {
+      return (i + 1) + " " + row.name + " " + row.points;
+    }).join(" · ");
+    return ''
+      + '<div class="score-strip no-print">'
+      + '<button type="button" class="textish" data-action="jump" data-target="leaderboard">Board</button>'
+      + '<div class="strip-scroll">' + esc(top || "No scores yet") + " · " + done + "/" + total + "</div>"
+      + "</div>";
+  }
+
+  function leaderboardCard(rows) {
+    var body;
+    if (!state.schedule) {
+      body = '<p class="hint flat">The board fills in as results go in. Byes score 0. Pts/game ignores byes, so a sit-out doesn’t bury anyone.</p>';
+    } else if (!rows.length) {
+      body = '<p class="hint flat">Nobody is on the draw yet.</p>';
+    } else {
+      var lines = rows.map(function (row, i) {
+        var ppg = row.ppg == null ? "–" : row.ppg.toFixed(2);
+        return "<tr" + (i === 0 ? ' class="leader"' : "") + ">"
+          + "<td>" + (i + 1) + "</td>"
+          + "<td>" + esc(row.name) + "</td>"
+          + '<td class="pts">' + row.points + "</td>"
+          + "<td>" + row.played + "</td>"
+          + "<td>" + row.wins + "</td>"
+          + "<td>" + row.byes + "</td>"
+          + "<td>" + ppg + "</td></tr>";
+      }).join("");
+      body = ''
+        + '<div class="board-wrap"><table class="board-table">'
+        + "<thead><tr><th>#</th><th>Player</th><th>Pts</th><th>P</th><th>W</th><th>Bye</th><th>/G</th></tr></thead>"
+        + "<tbody>" + lines + "</tbody></table></div>"
+        + '<p class="hint spaced">Sorted by points, then wins, then name. P is games scored, not byes. A bye counts on the board once that round is fully scored, and it adds 0 points.</p>';
+    }
+    return '<section class="card" id="leaderboard"><h2>Leaderboard</h2>' + body + "</section>";
+  }
+
+  function roundCard() {
+    var schedule = state.schedule;
+    if (!schedule || !schedule.rounds.length) return "";
+    var index = focusedRound();
+    var round = schedule.rounds[index];
+    var matches = round.matches.map(function (match, m) {
+      return matchCard(round, index, match, m);
+    }).join("");
+    var byes = round.byes.length
+      ? '<div class="byes"><span>Sitting out · 0 pts</span>'
+        + round.byes.map(function (name) { return '<span class="bye-chip">' + esc(name) + "</span>"; }).join("")
+        + "</div>"
+      : '<p class="hint flat">Everybody plays this round.</p>';
+    var options = schedule.rounds.map(function (_, i) {
+      return '<option value="' + i + '"' + (i === index ? " selected" : "") + ">Round " + (i + 1) + "</option>";
+    }).join("");
+    var nav = ''
+      + '<div class="round-nav">'
+      + '<button type="button" class="dock-btn" data-action="round-prev"' + (index === 0 ? " disabled" : "") + ">Prev</button>"
+      + '<select id="round-jump" aria-label="Jump to round">' + options + "</select>"
+      + '<button type="button" class="dock-btn" data-action="round-next"' + (index === schedule.rounds.length - 1 ? " disabled" : "") + ">Next</button>"
+      + "</div>";
+    return ''
+      + '<section class="card no-print" id="round-live">'
+      + '<div class="round-head"><h2>Round ' + (index + 1) + " of " + schedule.rounds.length + "</h2>"
+      + "<span>" + round.matches.length + (round.matches.length === 1 ? " match" : " matches") + "</span></div>"
+      + nav
+      + matches
+      + byes
+      + "</section>";
+  }
+
+  function matchCard(round, rIndex, match, mIndex) {
+    var key = rIndex + ":" + mIndex;
+    var result = state.results[key];
+    var winner = result && (result.winner === "home" || result.winner === "away") ? result.winner : "";
+    var onDouble = !!(result && result.onDouble);
+    var homeClass = winner === "home" ? "winner" : (winner === "away" ? "loser" : "");
+    var awayClass = winner === "away" ? "winner" : (winner === "home" ? "loser" : "");
+    var losePts = winner ? (onDouble ? 2 : 1) : null;
+    var note = winner
+      ? "Winners 3 · losers " + losePts
+      : "Tap the winning pair";
+    var toggle = winner
+      ? '<button type="button" class="double-toggle' + (onDouble ? " on" : "") + '" data-action="toggle-double" data-round="' + rIndex + '" data-match="' + mIndex + '" aria-pressed="' + (onDouble ? "true" : "false") + '">'
+        + (onDouble ? "Losers were on a double" : "Losers were on a double?")
+        + "</button>"
+        + '<button type="button" class="textish" data-action="clear-result" data-round="' + rIndex + '" data-match="' + mIndex + '">Clear</button>'
+      : "";
+    return ''
+      + '<article class="match-card">'
+      + "<h3>" + esc(boardLabel(round, match)) + "</h3>"
+      + '<button type="button" class="pair-btn ' + homeClass + '" data-action="winner" data-round="' + rIndex + '" data-match="' + mIndex + '" data-side="home" aria-pressed="' + (winner === "home" ? "true" : "false") + '">'
+      + esc(match.home.join(" & ")) + "</button>"
+      + '<div class="vs">VS</div>'
+      + '<button type="button" class="pair-btn ' + awayClass + '" data-action="winner" data-round="' + rIndex + '" data-match="' + mIndex + '" data-side="away" aria-pressed="' + (winner === "away" ? "true" : "false") + '">'
+      + esc(match.away.join(" & ")) + "</button>"
+      + '<div class="match-foot"><span class="pts-note">' + note + "</span>" + toggle + "</div>"
+      + "</article>";
+  }
+
+  function actionsCard() {
+    if (!state.schedule) return "";
+    return ''
+      + '<section class="card no-print"><h2>Share</h2>'
+      + '<div class="action-row">'
+      + '<button type="button" data-action="copy">' + esc(copyNote || "Copy results") + "</button>"
+      + '<button type="button" class="secondary" data-action="print">Print</button>'
+      + '<button type="button" class="secondary" data-action="reset">New night</button>'
+      + "</div>"
+      + '<p class="hint spaced">Copy is plain text for the group chat. A refresh keeps this night on this device.</p>'
+      + "</section>";
+  }
+
+  function printSheet(rows) {
+    if (!state.schedule || !state.schedule.rounds.length) return "";
+    var rounds = state.schedule.rounds.map(function (round, r) {
+      var matches = round.matches.map(function (match, m) {
+        var result = state.results[r + ":" + m];
+        var text;
+        if (!result || (result.winner !== "home" && result.winner !== "away")) {
+          text = esc(match.home.join(" & ")) + " vs " + esc(match.away.join(" & ")) + " — not played";
+        } else {
+          var winners = (result.winner === "home" ? match.home : match.away).join(" & ");
+          var losers = (result.winner === "home" ? match.away : match.home).join(" & ");
+          text = esc(winners) + " beat " + esc(losers) + (result.onDouble ? " (losers on a double)" : "");
+        }
+        return "<p>" + esc(boardLabel(round, match)) + ": " + text + "</p>";
+      }).join("");
+      var byes = round.byes.length ? "<p>Byes (0 pts): " + esc(round.byes.join(", ")) + "</p>" : "";
+      return '<div class="print-round"><h3>Round ' + (r + 1) + "</h3>" + matches + byes + "</div>";
+    }).join("");
+    return ''
+      + '<section class="print-only print-sheet">'
+      + "<h2>Bombardiers Social · " + esc(dateLabel(state.date)) + "</h2>"
+      + "<p>601, double out. Win 3 · loss on a double 2 · other loss 1 · bye 0.</p>"
+      + rounds
+      + "</section>";
+  }
+
+  function modalView() {
+    if (!modal) return "";
+    var text = modal === "reset"
+      ? "Start a new night? This clears the draw, the scores, and guests on this device. The Set Doubles player list stays as it is."
+      : "Regenerate the draw? Scores entered for this night will be cleared.";
+    var ok = modal === "reset" ? "New night" : "Regenerate";
+    return ''
+      + '<div class="modal-back" data-action="modal-cancel">'
+      + '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-text">'
+      + '<p id="modal-text">' + text + "</p>"
+      + '<div class="modal-actions">'
+      + '<button type="button" class="secondary" data-action="modal-cancel">Cancel</button>'
+      + '<button type="button" data-action="modal-ok">' + ok + "</button>"
+      + "</div></div></div>";
+  }
+
+  function setRound(index) {
+    if (!state.schedule) return;
+    var max = state.schedule.rounds.length - 1;
+    state.roundFocus = Math.min(max, Math.max(0, index));
+    save();
+    render();
+  }
+
+  function generate(force) {
+    var present = presentNames();
+    if (present.length < 4) {
+      render();
+      return;
+    }
+    if (!force && state.schedule && resultCount()) {
+      modal = "regen";
+      render();
+      return;
+    }
+    if (state.schedule) state.seed = ((state.seed + 1) >>> 0) || 1;
+    state.schedule = SCHED.generateSchedule(present, {
+      rounds: state.roundsRequested,
+      boards: state.boards,
+      seed: state.seed,
+      timeLimitMs: 800
+    });
+    state.results = {};
+    state.roundFocus = 0;
+    modal = null;
+    save();
+    render();
+    var live = document.getElementById("round-live") || document.getElementById("leaderboard");
+    if (live && live.scrollIntoView) live.scrollIntoView({ block: "start" });
+  }
+
+  function resetNight() {
+    var roster = loadRoster();
+    var keptRounds = state.roundsRequested;
+    var keptBoards = state.boards;
+    state = blankState(roster);
+    state.roundsRequested = keptRounds;
+    state.boards = keptBoards;
+    state.date = todayISO();
+    modal = null;
+    save();
+    render();
+  }
+
+  function onClick(event) {
+    var button = event.target.closest("[data-action]");
+    if (!button) return;
+    var action = button.getAttribute("data-action");
+    if (action === "theme") {
+      var next = !isDark();
+      document.documentElement.classList.toggle("dark", next);
+      try { localStorage.setItem(THEME_KEY, String(next)); } catch (e) { /* ignore */ }
+      render();
+      return;
+    }
+    if (action === "select-all") {
+      state.selected = loadRoster().slice();
+      save();
+      render();
+      return;
+    }
+    if (action === "select-none") {
+      state.selected = [];
+      save();
+      render();
+      return;
+    }
+    if (action === "remove-guest") {
+      var guest = button.getAttribute("data-name");
+      state.guests = state.guests.filter(function (name) { return name !== guest; });
+      save();
+      render();
+      return;
+    }
+    if (action === "generate") {
+      generate(false);
+      return;
+    }
+    if (action === "reset") {
+      modal = "reset";
+      render();
+      return;
+    }
+    if (action === "modal-cancel") {
+      if (event.target !== button && action === "modal-cancel" && event.target.closest(".modal-card") && button.classList.contains("modal-back")) {
+        return;
+      }
+      modal = null;
+      render();
+      return;
+    }
+    if (action === "modal-ok") {
+      var which = modal;
+      modal = null;
+      if (which === "reset") resetNight();
+      else generate(true);
+      return;
+    }
+    if (action === "round-prev") {
+      setRound(focusedRound() - 1);
+      return;
+    }
+    if (action === "round-next") {
+      setRound(focusedRound() + 1);
+      return;
+    }
+    if (action === "winner") {
+      var r = button.getAttribute("data-round");
+      var m = button.getAttribute("data-match");
+      var side = button.getAttribute("data-side");
+      var key = r + ":" + m;
+      var current = state.results[key];
+      if (current && current.winner === side) delete state.results[key];
+      else state.results[key] = { winner: side, onDouble: !!(current && current.onDouble) };
+      save();
+      render();
+      return;
+    }
+    if (action === "toggle-double") {
+      var rd = button.getAttribute("data-round");
+      var md = button.getAttribute("data-match");
+      var k = rd + ":" + md;
+      if (!state.results[k]) return;
+      state.results[k].onDouble = !state.results[k].onDouble;
+      save();
+      render();
+      return;
+    }
+    if (action === "clear-result") {
+      delete state.results[button.getAttribute("data-round") + ":" + button.getAttribute("data-match")];
+      save();
+      render();
+      return;
+    }
+    if (action === "jump") {
+      var target = document.getElementById(button.getAttribute("data-target"));
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (action === "print") {
+      window.print();
+      return;
+    }
+    if (action === "copy") {
+      var text = SCHED.formatResultsText(state.schedule, state.results, { dateLabel: dateLabel(state.date) });
+      copyText(text);
+    }
+  }
+
+  function copyText(text) {
+    function done(ok) {
+      copyNote = ok ? "Copied" : "Copy failed";
+      render();
+      setTimeout(function () {
+        copyNote = "";
+        render();
+      }, 1600);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+      return;
+    }
+    fallbackCopy(text, done);
+  }
+
+  function fallbackCopy(text, done) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.className = "copy-sink";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    done(ok);
+  }
+
+  function applyField(el) {
+    if (el.id === "night-date") state.date = el.value || todayISO();
+    if (el.id === "rounds") state.roundsRequested = clamp(parseInt(el.value, 10), 1, 30, state.roundsRequested || 10);
+    if (el.id === "boards") {
+      state.boards = clamp(parseInt(el.value, 10), 1, 8, state.boards || 2);
+      if (state.schedule && state.schedule.rounds) state.schedule = relabel(state.schedule, state.boards);
+    }
+  }
+
+  function onChange(event) {
+    var el = event.target;
+    if (el && el.getAttribute("data-action") === "toggle-player") {
+      var name = el.getAttribute("data-name");
+      if (el.checked) {
+        if (state.selected.indexOf(name) === -1) state.selected.push(name);
+      } else {
+        state.selected = state.selected.filter(function (item) { return item !== name; });
+      }
+      save();
+      render();
+      return;
+    }
+    if (el.id === "night-date" || el.id === "rounds" || el.id === "boards") {
+      applyField(el);
+      save();
+      setTimeout(render, 0);
+      return;
+    }
+    if (el.id === "round-jump") {
+      setRound(parseInt(el.value, 10) || 0);
+    }
+  }
+
+  function onSubmit(event) {
+    var form = event.target.closest("[data-action='add-guest']");
+    if (!form) return;
+    event.preventDefault();
+    var input = form.querySelector("input");
+    var name = (input.value || "").trim().replace(/\s+/g, " ");
+    if (!name) return;
+    var roster = loadRoster();
+    var clash = roster.concat(state.guests).some(function (existing) {
+      return existing.toLowerCase() === name.toLowerCase();
+    });
+    if (!clash) state.guests.push(name);
+    else if (roster.some(function (existing) { return existing.toLowerCase() === name.toLowerCase(); })) {
+      var canonical = roster.filter(function (existing) { return existing.toLowerCase() === name.toLowerCase(); })[0];
+      if (state.selected.indexOf(canonical) === -1) state.selected.push(canonical);
+    }
+    input.value = "";
+    save();
+    render();
+  }
+
+  root.addEventListener("input", function (event) {
+    var el = event.target;
+    if (!el || (el.id !== "night-date" && el.id !== "rounds" && el.id !== "boards")) return;
+    applyField(el);
+    save();
+  });
+
+  root.addEventListener("click", function (event) {
+    if (event.target.classList && event.target.classList.contains("modal-back")) {
+      modal = null;
+      render();
+      return;
+    }
+    onClick(event);
+  });
+  root.addEventListener("change", onChange);
+  root.addEventListener("submit", onSubmit);
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && modal) {
+      modal = null;
+      render();
+    }
+  });
+
+  window.addEventListener("storage", function (event) {
+    if (event.key === THEME_KEY) {
+      document.documentElement.classList.toggle("dark", event.newValue === "true");
+      render();
+      return;
+    }
+    if (event.key === PLAYERS_KEY || event.key === NIGHT_KEY) {
+      if (event.key === NIGHT_KEY && event.newValue) {
+        try { state = sanitiseState(JSON.parse(event.newValue), loadRoster()); } catch (e) { /* keep */ }
+      }
+      render();
+    }
+  });
+
+  render();
+})();

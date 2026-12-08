@@ -1,0 +1,679 @@
+/* Social night scoring. Shares the Set Doubles palette and header. */
+
+.social-page {
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+.social-page h1 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.social-kicker {
+  margin-top: 0.15rem;
+  color: #526b80;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.card {
+  border-radius: 1rem;
+  border: 1px solid var(--dc-blue-light);
+  background: hsla(0, 0%, 100%, 0.88);
+  box-shadow: 0 12px 32px rgba(37, 67, 95, 0.1);
+  padding: 1rem;
+}
+
+.card h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.lede,
+.hint {
+  margin: 0 0 0.75rem;
+  color: #526b80;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.hint.flat {
+  margin: 0;
+}
+
+.hint.spaced {
+  margin: 0.7rem 0 0;
+}
+
+.copy-sink {
+  position: fixed;
+  left: -999px;
+  top: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+html body button:disabled {
+  opacity: 0.45;
+}
+
+html body button,
+.check-row {
+  touch-action: manipulation;
+}
+
+.hint a,
+.linkish {
+  color: var(--dc-red);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.25rem;
+}
+
+.rule-chip {
+  border-radius: 999px;
+  background: rgba(196, 216, 235, 0.55);
+  color: var(--dc-navy);
+  font-size: 0.78rem;
+  font-weight: 750;
+  padding: 0.28rem 0.6rem;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.count-pill {
+  color: #526b80;
+  font-size: 0.78rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.35rem;
+}
+
+html body button.secondary,
+html body button.pair-btn,
+html body button.double-toggle,
+html body button.textish,
+html body button.dock-btn {
+  background: #fff;
+  color: var(--dc-navy);
+  border-color: var(--dc-blue-light) !important;
+}
+
+html body button.secondary {
+  border-radius: 999px;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.85rem;
+}
+
+html body button.secondary:hover,
+html body button.pair-btn:hover,
+html body button.double-toggle:hover,
+html body button.textish:hover,
+html body button.dock-btn:hover {
+  background: #f8fafc;
+  color: var(--dc-navy);
+}
+
+.player-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.15rem;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.35rem 0.15rem;
+  border-bottom: 1px solid rgba(196, 216, 235, 0.85);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.check-row input {
+  width: 1.35rem;
+  height: 1.35rem;
+  accent-color: var(--dc-red);
+  flex: 0 0 auto;
+}
+
+.guest-form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.guest-form input,
+.field input,
+.field select {
+  width: 100%;
+  border: 1px solid var(--dc-blue-light);
+  border-radius: 0.9rem;
+  background: #fff;
+  color: var(--dc-navy);
+  font-size: 1rem;
+  padding: 0.7rem 0.8rem;
+}
+
+.guest-form button,
+html body button.primary-block {
+  border-radius: 0.9rem;
+  padding: 0.75rem 1rem;
+  font-size: 1rem;
+}
+
+.guest-form button {
+  flex: 0 0 auto;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+}
+
+html body button.chip {
+  border-radius: 999px;
+  background: rgba(174, 17, 8, 0.1);
+  color: var(--dc-red);
+  border-color: transparent !important;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #526b80;
+}
+
+html body button.primary-block {
+  width: 100%;
+}
+
+.banner {
+  border-radius: 0.9rem;
+  padding: 0.8rem 0.9rem;
+  background: rgba(255, 193, 7, 0.22);
+  border-left: 4px solid var(--dc-yellow);
+  color: var(--dc-navy);
+  font-size: 0.92rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.banner.quiet {
+  background: rgba(196, 216, 235, 0.45);
+  border-left-color: var(--dc-navy);
+}
+
+.score-strip {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--dc-blue-light);
+  box-shadow: 0 8px 20px rgba(37, 67, 95, 0.12);
+  backdrop-filter: blur(10px);
+}
+
+.strip-scroll {
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 750;
+  line-height: 1.35;
+  color: var(--dc-navy);
+}
+
+html body button.textish {
+  border: 0 !important;
+  background: transparent;
+  padding: 0.2rem 0.1rem;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  box-shadow: none;
+}
+
+.board-wrap {
+  overflow-x: auto;
+}
+
+.board-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.board-table th {
+  text-align: right;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #526b80;
+  font-weight: 800;
+  padding: 0.25rem 0.28rem 0.45rem;
+}
+
+.board-table td {
+  text-align: right;
+  padding: 0.55rem 0.28rem;
+  border-top: 1px solid var(--dc-blue-light);
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+.board-table th:nth-child(2),
+.board-table td:nth-child(2) {
+  text-align: left;
+  font-weight: 800;
+}
+
+.board-table td.pts {
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+
+.board-table tr.leader td {
+  background: rgba(255, 193, 7, 0.2);
+}
+
+.round-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+}
+
+.round-head h2 {
+  margin: 0;
+}
+
+.round-head span {
+  color: #526b80;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.match-card {
+  border: 1px solid var(--dc-blue-light);
+  border-radius: 1rem;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.match-card h3 {
+  margin: 0 0 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #526b80;
+}
+
+html body button.pair-btn {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  border-radius: 0.9rem;
+  border-width: 2px;
+  padding: 0.75rem 0.7rem;
+  font-size: 1.05rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+html body button.pair-btn.winner {
+  background: #166534;
+  color: #fff;
+  border-color: #166534 !important;
+}
+
+html body button.pair-btn.winner:hover {
+  background: #14532d;
+  color: #fff;
+}
+
+html body button.pair-btn.loser {
+  background: #eef3f7;
+}
+
+.vs {
+  margin: 0.35rem 0;
+  text-align: center;
+  color: #526b80;
+  font-size: 0.75rem;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+}
+
+.match-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+html body button.double-toggle {
+  width: 100%;
+  border-radius: 0.9rem;
+  min-height: 2.8rem;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.95rem;
+  text-align: center;
+}
+
+html body button.double-toggle.on {
+  background: #b45309;
+  color: #fff;
+  border-color: #b45309 !important;
+}
+
+html body button.double-toggle.on:hover {
+  background: #92400e;
+  color: #fff;
+}
+
+.pts-note {
+  color: #526b80;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.byes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  color: var(--dc-navy);
+  font-size: 0.92rem;
+}
+
+.bye-chip {
+  border-radius: 999px;
+  background: rgba(37, 67, 95, 0.08);
+  padding: 0.28rem 0.6rem;
+  font-weight: 800;
+}
+
+.round-nav {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.45rem;
+  margin-bottom: 0.8rem;
+}
+
+#leaderboard,
+#round-live {
+  scroll-margin-top: 4.75rem;
+}
+
+html body button.dock-btn {
+  min-width: 4.5rem;
+  min-height: 2.8rem;
+  border-radius: 0.8rem;
+  font-weight: 800;
+}
+
+.round-nav select {
+  width: 100%;
+  border-radius: 0.8rem;
+  border: 1px solid var(--dc-blue-light);
+  background: #fff;
+  color: var(--dc-navy);
+  font-size: 1rem;
+  font-weight: 750;
+  padding: 0.45rem 0.5rem;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.action-row button,
+.action-row a {
+  flex: 1 1 9rem;
+  text-align: center;
+}
+
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0.75rem;
+  background: rgba(11, 23, 34, 0.55);
+}
+
+.modal-card {
+  width: min(100%, 28rem);
+  border-radius: 1rem;
+  background: #fff;
+  color: var(--dc-navy);
+  padding: 1rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+}
+
+.modal-card p {
+  margin: 0 0 1rem;
+  font-size: 1rem;
+  line-height: 1.45;
+  font-weight: 650;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.modal-actions button {
+  flex: 1;
+  border-radius: 0.85rem;
+  min-height: 3rem;
+}
+
+.print-sheet h2,
+.print-sheet h3,
+.print-sheet p {
+  margin: 0 0 0.35rem;
+}
+
+.print-sheet h3 {
+  margin-top: 0.8rem;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+html.dark .card,
+html.dark .modal-card,
+html.dark .score-strip,
+html.dark .match-card {
+  background: rgba(37, 67, 95, 0.8);
+  border-color: #58748c;
+  color: #f3f7fb;
+}
+
+html.dark .social-kicker,
+html.dark .lede,
+html.dark .hint,
+html.dark .count-pill,
+html.dark .field label,
+html.dark .pts-note,
+html.dark .vs,
+html.dark .match-card h3,
+html.dark .round-head span,
+html.dark .board-table th {
+  color: var(--dc-blue-light);
+}
+
+html.dark .rule-chip,
+html.dark .bye-chip {
+  background: rgba(16, 34, 50, 0.72);
+  color: #f3f7fb;
+}
+
+html.dark .check-row {
+  border-bottom-color: #58748c;
+}
+
+html.dark .guest-form input,
+html.dark .field input,
+html.dark .field select,
+html.dark .round-nav select,
+html.dark body button.secondary,
+html.dark body button.pair-btn,
+html.dark body button.double-toggle,
+html.dark body button.textish,
+html.dark body button.dock-btn {
+  background: #102232;
+  color: #f3f7fb;
+  border-color: #58748c !important;
+}
+
+html.dark body button.pair-btn.winner,
+html.dark body button.pair-btn.winner:hover {
+  background: #166534;
+  color: #fff;
+  border-color: #166534 !important;
+}
+
+html.dark body button.pair-btn.loser {
+  background: #172f43;
+}
+
+html.dark body button.double-toggle.on,
+html.dark body button.double-toggle.on:hover {
+  background: #b45309;
+  color: #fff;
+  border-color: #b45309 !important;
+}
+
+html.dark .board-table td {
+  border-top-color: #58748c;
+}
+
+html.dark .board-table tr.leader td {
+  background: rgba(255, 193, 7, 0.16);
+}
+
+html.dark .banner {
+  color: #f3f7fb;
+}
+
+html.dark .linkish,
+html.dark .hint a {
+  color: #ff8b84;
+}
+
+@media (min-width: 700px) {
+  .social-page h1 {
+    font-size: 1.6rem;
+  }
+
+  .player-list {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1.25rem;
+  }
+
+  .fields {
+    grid-template-columns: 1.4fr 0.8fr 0.8fr;
+  }
+
+  .modal-back {
+    align-items: center;
+  }
+
+  .card {
+    padding: 1.25rem 1.4rem;
+  }
+}
+
+@media print {
+  .no-print,
+  .score-strip,
+  .modal-back {
+    display: none !important;
+  }
+
+  .card,
+  .match-card,
+  .board-table tr.leader td,
+  .rule-chip,
+  .bye-chip {
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+
+  .social-page,
+  .card,
+  .print-sheet {
+    color: #000 !important;
+  }
+
+  .card {
+    break-inside: avoid;
+    border-color: #ccc !important;
+  }
+
+  .print-sheet h3,
+  .print-round {
+    break-inside: avoid;
+  }
+}

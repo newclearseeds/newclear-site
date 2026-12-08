@@ -13,6 +13,20 @@
   background: #86efac;
 }
 
+.social-night-link {
+  display: inline-block;
+  margin-top: 0.2rem;
+  color: var(--dc-red);
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+html.dark .social-night-link {
+  color: #ff8b84;
+}
+
 .mode-control {
   display: flex;
   align-items: center;
@@ -30,7 +44,8 @@ html.dark .mode-control select {
 
 @media print {
   .main-site-link,
-  .mode-control {
+  .mode-control,
+  .social-night-link {
     display: none;
   }
 }
