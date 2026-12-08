@@ -7,7 +7,12 @@ const {
   progression,
   resolveRoster,
   DEFAULT_ROSTER,
-  LEGACY_ROSTERS
+  LEGACY_ROSTERS,
+  equalSplit,
+  prizeAmounts,
+  prizePlaces,
+  prizeNames,
+  recordMark
 } = require("../assets/socialdarts-schedule.js");
 
 function names(n) {
@@ -387,6 +392,40 @@ test("round-by-round points show a bye as BYE and keep a running total", () => {
   assert.equal(byName.Eve.total, 0);
   assert.equal(byName.Bea.total, 3);
   assert.deepEqual(rows.map((row) => row.name).slice(0, 2), ["Amy", "Bea"]);
+});
+
+test("prize pool splits equally and warns when it does not add up", () => {
+  const even = equalSplit("percent");
+  assert.deepEqual(even, { winner: 25, runner: 25, peg: 25, score: 25 });
+  const percents = prizeAmounts(80, "percent", even);
+  assert.equal(percents.ok, true);
+  assert.equal(percents.amounts.winner, 20);
+  assert.equal(percents.amounts.winner + percents.amounts.runner + percents.amounts.peg + percents.amounts.score, 80);
+  const odd = prizeAmounts(10, "dollars", equalSplit("dollars", 10));
+  assert.equal(odd.ok, true);
+  assert.equal(odd.amounts.winner + odd.amounts.runner + odd.amounts.peg + odd.amounts.score, 10);
+  const bad = prizeAmounts(80, "percent", { winner: 50, runner: 50, peg: 50, score: 50 });
+  assert.equal(bad.ok, false);
+});
+
+test("winner and runner-up ties, and only the highest peg is kept", () => {
+  const places = prizePlaces([
+    { name: "Ada", points: 10 },
+    { name: "Bea", points: 10 },
+    { name: "Cal", points: 6 },
+    { name: "Dee", points: 6 }
+  ]);
+  assert.equal(prizeNames(places.winners), "Ada & Bea (tie)");
+  assert.equal(prizeNames(places.runners), "Cal & Dee (tie)");
+  assert.deepEqual(prizePlaces([{ name: "Ada", points: 0 }]), { winners: [], runners: [] });
+  let mark = recordMark(null, "Hal", 100, false, 170).record;
+  mark = recordMark(mark, "Bea", 80, false, 170).record;
+  assert.deepEqual(mark, { value: 100, players: ["Hal"] });
+  mark = recordMark(mark, "Gil", 100, false, 170).record;
+  assert.deepEqual(mark.players, ["Hal", "Gil"]);
+  const replaced = recordMark(mark, "Ada", 40, true, 170).record;
+  assert.deepEqual(replaced, { value: 40, players: ["Ada"] });
+  assert.match(recordMark(mark, "Ada", 200, false, 170).note, /170/);
 });
 
 test("tie break is points, then wins, then name", () => {

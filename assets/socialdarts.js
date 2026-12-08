@@ -8,6 +8,7 @@
 
   var modal = null;
   var copyNote = "";
+  var prizeNote = "";
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -48,6 +49,34 @@
     return Math.min(max, Math.max(min, Math.round(n)));
   }
 
+  function clampMoney(n, min, max, fallback) {
+    var value = Number(n);
+    if (!isFinite(value)) return fallback;
+    return Math.min(max, Math.max(min, SCHED.money(value)));
+  }
+
+  function cleanSplit(split, mode) {
+    var base = mode === "dollars"
+      ? { winner: 0, runner: 0, peg: 0, score: 0 }
+      : { winner: 25, runner: 25, peg: 25, score: 25 };
+    if (!split || typeof split !== "object") return base;
+    ["winner", "runner", "peg", "score"].forEach(function (key) {
+      var value = Number(split[key]);
+      base[key] = isFinite(value) && value >= 0 ? SCHED.money(value) : base[key];
+    });
+    return base;
+  }
+
+  function cleanMark(mark, maxValue) {
+    if (!mark || typeof mark !== "object") return null;
+    var value = Math.round(Number(mark.value));
+    var players = Array.isArray(mark.players)
+      ? mark.players.filter(function (name) { return typeof name === "string" && name.trim(); })
+      : [];
+    if (!isFinite(value) || value <= 0 || value > maxValue || !players.length) return null;
+    return { value: value, players: players };
+  }
+
   function blankState(roster) {
     return {
       version: 1,
@@ -61,7 +90,13 @@
       seed: 1,
       schedule: null,
       results: {},
-      roundFocus: 0
+      roundFocus: 0,
+      entryFee: 5,
+      splitMode: "percent",
+      split: { winner: 25, runner: 25, peg: 25, score: 25 },
+      unpaid: [],
+      peg: null,
+      highScore: null
     };
   }
 
@@ -85,6 +120,14 @@
     }
     base.results = data.results && typeof data.results === "object" ? data.results : {};
     base.roundFocus = clamp(data.roundFocus, 0, 40, 0);
+    base.entryFee = clampMoney(data.entryFee, 0, 500, 5);
+    base.splitMode = data.splitMode === "dollars" ? "dollars" : "percent";
+    base.split = cleanSplit(data.split, base.splitMode);
+    base.unpaid = Array.isArray(data.unpaid)
+      ? data.unpaid.filter(function (name) { return typeof name === "string" && name.trim(); })
+      : [];
+    base.peg = cleanMark(data.peg, 170);
+    base.highScore = cleanMark(data.highScore, 180);
     return base;
   }
 
@@ -120,6 +163,42 @@
       if (!exists) names.push(guest);
     });
     return names;
+  }
+
+  function formatMoney(value) {
+    return "$" + SCHED.money(value).toFixed(2);
+  }
+
+  function prizeSnapshot(rows) {
+    var present = presentNames();
+    var unpaid = {};
+    state.unpaid.forEach(function (name) { unpaid[name] = 1; });
+    var paid = present.filter(function (name) { return !unpaid[name]; });
+    var pool = SCHED.money(state.entryFee * paid.length);
+    var split = SCHED.prizeAmounts(pool, state.splitMode, state.split);
+    var places = SCHED.prizePlaces(rows || []);
+    return { present: present, paid: paid, pool: pool, split: split, places: places };
+  }
+
+  function markLabel(mark) {
+    if (!mark || !mark.players || !mark.players.length) return "—";
+    var names = SCHED.prizeNames(mark.players);
+    return names + " " + mark.value;
+  }
+
+  function prizePlain(rows) {
+    var snap = prizeSnapshot(rows);
+    var lines = [];
+    lines.push("Prizes");
+    lines.push("Entry " + formatMoney(state.entryFee) + " · " + snap.paid.length + " paid · pool " + formatMoney(snap.pool));
+    if (!snap.split.ok) lines.push("Split does not add up to the pool.");
+    lines.push("Winner: " + SCHED.prizeNames(snap.places.winners) + " · " + formatMoney(snap.split.amounts.winner));
+    lines.push("Runner-up: " + SCHED.prizeNames(snap.places.runners) + " · " + formatMoney(snap.split.amounts.runner));
+    lines.push("Highest peg: " + markLabel(state.peg) + " · " + formatMoney(snap.split.amounts.peg));
+    lines.push("Highest score: " + markLabel(state.highScore) + " · " + formatMoney(snap.split.amounts.score));
+    var skipped = snap.present.filter(function (name) { return snap.paid.indexOf(name) === -1; });
+    if (skipped.length) lines.push("Didn't pay: " + skipped.join(", "));
+    return lines.join("\n");
   }
 
   function sameSet(a, b) {
@@ -267,6 +346,7 @@
       + '<button type="button" data-action="fullscreen">Full screen</button>'
       + '<a href="socialdarts.html">Scoring</a>'
       + "</div></header>"
+      + tvPrizeStrip(scored)
       + sheet
       + "</div>";
     var tv = root.querySelector(".tv");
@@ -274,6 +354,24 @@
       tv.style.setProperty("--players", String(players));
       tv.style.setProperty("--rounds", String(Math.max(roundCount, 1)));
     }
+  }
+
+  function tvPrizeStrip(rows) {
+    var snap = prizeSnapshot(rows);
+    var bits = [
+      ["Pool", formatMoney(snap.pool), ""],
+      ["Winner", SCHED.prizeNames(snap.places.winners), formatMoney(snap.split.amounts.winner)],
+      ["Runner-up", SCHED.prizeNames(snap.places.runners), formatMoney(snap.split.amounts.runner)],
+      ["Peg", markLabel(state.peg), formatMoney(snap.split.amounts.peg)],
+      ["Score", markLabel(state.highScore), formatMoney(snap.split.amounts.score)]
+    ];
+    return '<div class="tv-prizes' + (snap.split.ok ? "" : " warn") + '">'
+      + bits.map(function (bit) {
+        return '<span class="tv-prize"><em>' + bit[0] + "</em> " + esc(bit[1])
+          + (bit[2] ? " <b>" + bit[2] + "</b>" : "") + "</span>";
+      }).join("")
+      + (snap.split.ok ? "" : '<span class="tv-prize warn-text">Split doesn’t match</span>')
+      + "</div>";
   }
 
   function render() {
@@ -312,6 +410,7 @@
       + rulesCard()
       + playersCard(roster, present)
       + settingsCard(present)
+      + prizesCard(rows)
       + banners()
       + (state.schedule && state.schedule.rounds.length ? scoreStrip(rows) : "")
       + roundCard()
@@ -415,6 +514,79 @@
       + '<p class="hint spaced">' + hint
       + present.length + (present.length === 1 ? " player is" : " players are") + " ticked.</p>"
       + "</section>";
+  }
+
+  function prizesCard(rows) {
+    var snap = prizeSnapshot(rows);
+    var dollars = state.splitMode === "dollars";
+    var unit = dollars ? "$" : "%";
+    var fields = [
+      ["winner", "Winner"],
+      ["runner", "Runner-up"],
+      ["peg", "Highest peg"],
+      ["score", "Highest score"]
+    ].map(function (item) {
+      return '<div class="field"><label for="split-' + item[0] + '">' + item[1] + " (" + unit + ")</label>"
+        + '<input id="split-' + item[0] + '" type="number" inputmode="decimal" min="0" step="0.01" value="'
+        + esc(state.split[item[0]]) + '"></div>';
+    }).join("");
+    var warn = snap.split.ok ? "" : '<p class="banner" role="status">The split adds up to '
+      + (dollars ? formatMoney(snap.split.sum) : SCHED.money(snap.split.sum) + "%")
+      + " and needs to match " + (dollars ? formatMoney(snap.pool) : "100%") + ".</p>";
+    var unpaid = snap.present.map(function (name) {
+      var on = state.unpaid.indexOf(name) !== -1;
+      return '<label class="unpaid"><input type="checkbox" data-action="unpaid" data-name="' + esc(name) + '"'
+        + (on ? " checked" : "") + "> " + esc(name) + "</label>";
+    }).join("");
+    var options = snap.present.map(function (name) {
+      return '<option value="' + esc(name) + '">' + esc(name) + "</option>";
+    }).join("");
+    return ''
+      + '<section class="card" id="prizes">'
+      + "<h2>Prizes</h2>"
+      + '<div class="fields">'
+      + '<div class="field"><label for="entry-fee">Entry fee</label>'
+      + '<input id="entry-fee" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(state.entryFee) + '"></div>'
+      + '<div class="field"><label>Pool</label><p class="pool-total">' + formatMoney(snap.pool) + "</p>"
+      + '<p class="hint flat">' + snap.paid.length + " of " + snap.present.length + " paid</p></div>"
+      + "</div>"
+      + '<div class="text-actions" role="group" aria-label="How to split the pool">'
+      + '<button type="button" class="secondary' + (dollars ? "" : " is-on") + '" data-action="prize-mode" data-mode="percent" aria-pressed="' + (dollars ? "false" : "true") + '">Percent</button>'
+      + '<button type="button" class="secondary' + (dollars ? " is-on" : "") + '" data-action="prize-mode" data-mode="dollars" aria-pressed="' + (dollars ? "true" : "false") + '">Dollars</button>'
+      + '<button type="button" class="secondary" data-action="prize-equal">Equal split</button>'
+      + "</div>"
+      + '<div class="prize-grid">' + fields + "</div>"
+      + warn
+      + '<div class="prize-holders">'
+      + prizeHolder("Winner", SCHED.prizeNames(snap.places.winners), snap.split.amounts.winner)
+      + prizeHolder("Runner-up", SCHED.prizeNames(snap.places.runners), snap.split.amounts.runner)
+      + prizeHolder("Highest peg", markLabel(state.peg), snap.split.amounts.peg)
+      + prizeHolder("Highest score", markLabel(state.highScore), snap.split.amounts.score)
+      + "</div>"
+      + '<p class="hint">Winner and runner-up follow the leaderboard. Same points are a tie. Tick anyone who didn’t pay.</p>'
+      + (unpaid ? '<div class="unpaid-list">' + unpaid + "</div>" : "")
+      + markForm("peg", "Highest peg", "Checkout", state.peg, options, 170)
+      + markForm("score", "Highest score", "3-dart score", state.highScore, options, 180)
+      + (prizeNote ? '<p class="hint" role="status">' + esc(prizeNote) + "</p>" : "")
+      + "</section>";
+  }
+
+  function prizeHolder(label, who, amount) {
+    return '<div class="prize-hold"><span>' + label + '</span><strong>' + esc(who) + "</strong><b>" + formatMoney(amount) + "</b></div>";
+  }
+
+  function markForm(kind, title, fieldLabel, current, options, maxValue) {
+    return ''
+      + '<form class="mark-form" data-action="prize-form" data-kind="' + kind + '">'
+      + '<p class="hint flat">' + title + (current ? " is " + esc(markLabel(current)) + "." : " is not set.") + " Up to " + maxValue + ".</p>"
+      + '<div class="guest-form">'
+      + '<input id="' + kind + '-value" type="number" inputmode="numeric" min="1" max="' + maxValue + '" step="1" placeholder="' + esc(fieldLabel) + '" aria-label="' + esc(fieldLabel) + '">'
+      + '<select id="' + kind + '-player" aria-label="' + title + ' player">'
+      + '<option value="">Player</option>' + options + "</select>"
+      + '<button type="submit" data-replace="0">Record</button>'
+      + '<button type="submit" class="secondary" data-replace="1">Replace</button>'
+      + '<button type="button" class="secondary" data-action="prize-clear" data-kind="' + kind + '">Clear</button>'
+      + "</div></form>";
   }
 
   function banners() {
@@ -588,6 +760,7 @@
       + '<section class="print-only print-sheet">'
       + "<h2>Bombardiers Social · " + esc(dateLabel(state.date)) + "</h2>"
       + "<p>601, double out. Win 3 · loss on a double 2 · other loss 1 · bye 0.</p>"
+      + '<div class="print-prizes"><h3>Prizes</h3><p>' + esc(prizePlain(rows)).replace(/\n/g, "<br>") + "</p></div>"
       + rounds
       + "</section>";
   }
@@ -595,7 +768,7 @@
   function modalView() {
     if (!modal) return "";
     var text = modal === "reset"
-      ? "Start a new night? This clears the draw, the scores, and guests on this device. The Set Doubles player list stays as it is."
+      ? "Start a new night? This clears the draw, the scores, guests, and tonight’s peg and high score. The entry fee and split stay."
       : "Regenerate the draw? Scores entered for this night will be cleared.";
     var ok = modal === "reset" ? "New night" : "Regenerate";
     return ''
@@ -651,11 +824,18 @@
     var keptBoards = state.boards;
     var keptMode = state.scheduleMode;
     var keptGames = state.gamesEach;
+    var keptFee = state.entryFee;
+    var keptSplitMode = state.splitMode;
+    var keptSplit = state.split;
     state = blankState(roster);
     state.roundsRequested = keptRounds;
     state.boards = keptBoards;
     state.scheduleMode = keptMode;
     state.gamesEach = keptGames;
+    state.entryFee = keptFee;
+    state.splitMode = keptSplitMode;
+    state.split = keptSplit;
+    prizeNote = "";
     state.date = todayISO();
     modal = null;
     save();
@@ -673,6 +853,32 @@
       } else if (document.exitFullscreen) {
         document.exitFullscreen();
       }
+      return;
+    }
+    if (action === "prize-mode") {
+      var nextMode = button.getAttribute("data-mode") === "dollars" ? "dollars" : "percent";
+      if (nextMode !== state.splitMode) {
+        var snap = prizeSnapshot(state.schedule ? SCHED.scoreNight(state.schedule, state.results) : []);
+        state.split = convertSplit(state.splitMode, nextMode, state.split, snap.pool);
+        state.splitMode = nextMode;
+        save();
+        render();
+      }
+      return;
+    }
+    if (action === "prize-equal") {
+      var poolSnap = prizeSnapshot(state.schedule ? SCHED.scoreNight(state.schedule, state.results) : []);
+      state.split = SCHED.equalSplit(state.splitMode, poolSnap.pool);
+      save();
+      render();
+      return;
+    }
+    if (action === "prize-clear") {
+      if (button.getAttribute("data-kind") === "peg") state.peg = null;
+      else state.highScore = null;
+      prizeNote = "";
+      save();
+      render();
       return;
     }
     if (action === "mode") {
@@ -777,8 +983,9 @@
       return;
     }
     if (action === "copy") {
+      var rows = state.schedule ? SCHED.scoreNight(state.schedule, state.results) : [];
       var text = SCHED.formatResultsText(state.schedule, state.results, { dateLabel: dateLabel(state.date) });
-      copyText(text);
+      copyText(text + "\n\n" + prizePlain(rows));
     }
   }
 
@@ -815,6 +1022,11 @@
     if (el.id === "night-date") state.date = el.value || todayISO();
     if (el.id === "rounds") state.roundsRequested = clamp(parseInt(el.value, 10), 1, 30, state.roundsRequested || 10);
     if (el.id === "games-each") state.gamesEach = clamp(parseInt(el.value, 10), 1, 30, state.gamesEach || 8);
+    if (el.id === "entry-fee") state.entryFee = clampMoney(el.value, 0, 500, state.entryFee);
+    if (el.id && el.id.indexOf("split-") === 0) {
+      var key = el.id.slice(6);
+      if (state.split[key] != null) state.split[key] = Math.max(0, SCHED.money(el.value));
+    }
     if (el.id === "boards") {
       state.boards = clamp(parseInt(el.value, 10), 1, 8, state.boards || 2);
       if (state.schedule && state.schedule.rounds && (state.schedule.mode || "rounds") !== "games") {
@@ -825,6 +1037,17 @@
 
   function onChange(event) {
     var el = event.target;
+    if (el && el.getAttribute("data-action") === "unpaid") {
+      var who = el.getAttribute("data-name");
+      if (el.checked) {
+        if (state.unpaid.indexOf(who) === -1) state.unpaid.push(who);
+      } else {
+        state.unpaid = state.unpaid.filter(function (name) { return name !== who; });
+      }
+      save();
+      render();
+      return;
+    }
     if (el && el.getAttribute("data-action") === "toggle-player") {
       var name = el.getAttribute("data-name");
       if (el.checked) {
@@ -836,7 +1059,7 @@
       render();
       return;
     }
-    if (el.id === "night-date" || el.id === "rounds" || el.id === "boards" || el.id === "games-each") {
+    if (el.id === "night-date" || el.id === "rounds" || el.id === "boards" || el.id === "games-each" || el.id === "entry-fee" || (el.id && el.id.indexOf("split-") === 0)) {
       applyField(el);
       save();
       setTimeout(render, 0);
@@ -847,7 +1070,36 @@
     }
   }
 
+  function convertSplit(from, to, split, pool) {
+    if (from === to) return split;
+    var amounts = SCHED.prizeAmounts(pool, from, split).amounts;
+    if (to === "dollars") return amounts;
+    if (!(pool > 0)) return SCHED.equalSplit("percent", 0);
+    var out = {};
+    ["winner", "runner", "peg", "score"].forEach(function (key) {
+      out[key] = SCHED.money(amounts[key] / pool * 100);
+    });
+    return out;
+  }
+
   function onSubmit(event) {
+    var prizeForm = event.target.closest("[data-action='prize-form']");
+    if (prizeForm) {
+      event.preventDefault();
+      var kind = prizeForm.getAttribute("data-kind");
+      var replace = event.submitter && event.submitter.getAttribute("data-replace") === "1";
+      var value = prizeForm.querySelector("input").value;
+      var player = prizeForm.querySelector("select").value;
+      var maxValue = kind === "peg" ? 170 : 180;
+      var current = kind === "peg" ? state.peg : state.highScore;
+      var outcome = SCHED.recordMark(current, player, value, replace, maxValue);
+      if (kind === "peg") state.peg = outcome.record;
+      else state.highScore = outcome.record;
+      prizeNote = outcome.note;
+      save();
+      render();
+      return;
+    }
     var form = event.target.closest("[data-action='add-guest']");
     if (!form) return;
     event.preventDefault();
@@ -870,7 +1122,7 @@
 
   root.addEventListener("input", function (event) {
     var el = event.target;
-    if (!el || (el.id !== "night-date" && el.id !== "rounds" && el.id !== "boards" && el.id !== "games-each")) return;
+    if (!el || (el.id !== "night-date" && el.id !== "rounds" && el.id !== "boards" && el.id !== "games-each" && el.id !== "entry-fee" && !(el.id && el.id.indexOf("split-") === 0))) return;
     applyField(el);
     save();
   });

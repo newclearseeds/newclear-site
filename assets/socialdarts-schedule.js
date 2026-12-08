@@ -930,6 +930,94 @@
     return round.matches.indexOf(match);
   }
 
+  var PRIZE_KEYS = ["winner", "runner", "peg", "score"];
+
+  function money(value) {
+    var n = Number(value);
+    if (!isFinite(n)) return 0;
+    return Math.round(n * 100) / 100;
+  }
+
+  function equalSplit(mode, pool) {
+    if (mode === "dollars") {
+      var cents = Math.round(money(pool) * 100);
+      var base = Math.floor(cents / 4);
+      var extra = cents - base * 4;
+      var out = {};
+      PRIZE_KEYS.forEach(function (key, i) {
+        out[key] = (base + (i < extra ? 1 : 0)) / 100;
+      });
+      return out;
+    }
+    return { winner: 25, runner: 25, peg: 25, score: 25 };
+  }
+
+  function prizeAmounts(pool, mode, split) {
+    split = split || {};
+    var sum = 0;
+    PRIZE_KEYS.forEach(function (key) { sum += Number(split[key]) || 0; });
+    sum = money(sum);
+    var amounts = {};
+    if (mode === "dollars") {
+      PRIZE_KEYS.forEach(function (key) { amounts[key] = money(split[key] || 0); });
+      return {
+        ok: Math.abs(sum - money(pool)) < 0.02,
+        sum: sum,
+        target: money(pool),
+        amounts: amounts,
+        mode: "dollars"
+      };
+    }
+    PRIZE_KEYS.forEach(function (key) {
+      amounts[key] = money(money(pool) * (Number(split[key]) || 0) / 100);
+    });
+    var cents = PRIZE_KEYS.reduce(function (total, key) { return total + Math.round(amounts[key] * 100); }, 0);
+    var poolCents = Math.round(money(pool) * 100);
+    amounts.score = money(amounts.score + (poolCents - cents) / 100);
+    return {
+      ok: Math.abs(sum - 100) < 0.05,
+      sum: sum,
+      target: 100,
+      amounts: amounts,
+      mode: "percent"
+    };
+  }
+
+  function prizePlaces(rows) {
+    var scored = (rows || []).filter(function (row) { return row.points > 0; });
+    if (!scored.length) return { winners: [], runners: [] };
+    var top = scored[0].points;
+    var winners = scored.filter(function (row) { return row.points === top; });
+    var rest = scored.filter(function (row) { return row.points !== top; });
+    var runners = [];
+    if (rest.length) {
+      var next = rest[0].points;
+      runners = rest.filter(function (row) { return row.points === next; });
+    }
+    return { winners: winners, runners: runners };
+  }
+
+  function prizeNames(rows) {
+    var names = (rows || []).map(function (row) { return row.name || row; });
+    if (!names.length) return "—";
+    if (names.length === 1) return names[0];
+    return names.join(" & ") + " (tie)";
+  }
+
+  function recordMark(current, player, value, replace, maxValue) {
+    var n = Math.round(Number(value));
+    if (!player || !isFinite(n) || n <= 0) return { record: current || null, note: "Enter a player and a number." };
+    if (maxValue && n > maxValue) return { record: current || null, note: "The highest is " + maxValue + "." };
+    if (!current || replace) return { record: { value: n, players: [player] }, note: "" };
+    if (n > current.value) return { record: { value: n, players: [player] }, note: "" };
+    if (n === current.value) {
+      var players = current.players.slice();
+      if (players.indexOf(player) === -1) players.push(player);
+      return { record: { value: n, players: players }, note: players.length > 1 ? "Tie for the lead." : "" };
+    }
+    return { record: current, note: "That's under the current " + current.value + "." };
+  }
+
   return {
     DEFAULT_ROSTER: DEFAULT_ROSTER,
     LEGACY_ROSTERS: LEGACY_ROSTERS,
@@ -938,6 +1026,12 @@
     generateSchedule: generateSchedule,
     scoreNight: scoreNight,
     progression: progression,
-    formatResultsText: formatResultsText
+    formatResultsText: formatResultsText,
+    money: money,
+    equalSplit: equalSplit,
+    prizeAmounts: prizeAmounts,
+    prizePlaces: prizePlaces,
+    prizeNames: prizeNames,
+    recordMark: recordMark
   };
 });
