@@ -548,9 +548,181 @@
     return null;
   }
 
+  /* Games-per-player: keep seating the players with the fewest games until everyone
+     reaches the target, or partners run out. Board count caps matches in a round.
+     Players who already have their games sit out. */
+  function generateGamesSchedule(names, options) {
+    var n = names.length;
+    var boards = Math.max(1, options.boards | 0 || 1);
+    var games = Math.max(1, options.games | 0 || 1);
+    var seed = (options.seed == null ? 1 : options.seed) >>> 0;
+    if (!seed) seed = 1;
+    var timeLimitMs = options.timeLimitMs == null ? 1200 : options.timeLimitMs;
+    var partnerCap = Math.max(0, n - 1);
+    var goal = Math.min(games, partnerCap);
+    var maxPlay = Math.min(boards * 4, n - (n % 4));
+
+    function pack(indexed, minPlayed) {
+      var named = indexed ? toNamed(indexed, names, boards) : [];
+      var limited = minPlayed < games;
+      var message = null;
+      if (n < 4) message = "At least 4 players are needed for a doubles match.";
+      else if (games > partnerCap && minPlayed >= partnerCap) {
+        message = games + " games each isn’t possible for " + n + " players — each player only has "
+          + partnerCap + " possible partners. Scheduled " + minPlayed + ".";
+      } else if (minPlayed < goal) {
+        message = games + " games each isn’t possible without repeating a partner. "
+          + "The fewest anyone plays is " + minPlayed + ".";
+      }
+      return {
+        players: names,
+        rounds: named,
+        requestedRounds: named.length,
+        gamesEach: games,
+        mode: "games",
+        boards: boards,
+        seed: seed,
+        upperBound: partnerCap,
+        limited: limited,
+        message: message
+      };
+    }
+
+    if (n < 4 || goal === 0 || maxPlay < 4) return pack(null, 0);
+
+    if (maxPlay === n && goal <= partnerCap) {
+      var direct = constructive(n, goal, seed);
+      var directMin = direct && direct.length ? direct.length : 0;
+      if (direct && directMin >= goal) return pack(direct, directMin);
+    }
+
+    var deadline = Date.now() + timeLimitMs;
+    var best = null;
+    var bestMin = -1;
+    var restarts = options.restarts == null ? 10 : options.restarts;
+    for (var k = 0; k < restarts; k++) {
+      if (Date.now() > deadline && best) break;
+      var built = buildGamesDraw(n, goal, maxPlay, boards, seed + k * 10007, deadline);
+      var minPlayed = built.minPlayed;
+      if (!best || minPlayed > bestMin || (minPlayed === bestMin && built.rounds.length < best.length)) {
+        best = built.rounds;
+        bestMin = minPlayed;
+      }
+      if (bestMin >= goal) break;
+    }
+    return pack(best, Math.max(0, bestMin));
+  }
+
+  function buildGamesDraw(n, goal, maxPlay, boards, seed, deadline) {
+    var partner = emptyMatrix(n);
+    var opp = emptyMatrix(n);
+    var played = new Uint16Array(n);
+    var byeCount = new Uint16Array(n);
+    var rng = mulberry32(seed);
+    var perm = shuffle(Array.from({ length: n }, function (_, i) { return i; }), rng);
+    var rank = new Array(n);
+    for (var i = 0; i < n; i++) rank[perm[i]] = i;
+    var rounds = [];
+    var guard = 0;
+    var ceiling = n * goal + 2;
+
+    function ordered() {
+      var ids = [];
+      for (var p = 0; p < n; p++) ids.push(p);
+      ids.sort(function (a, b) {
+        if (played[a] !== played[b]) return played[a] - played[b];
+        if (byeCount[a] !== byeCount[b]) return byeCount[a] - byeCount[b];
+        return rank[a] - rank[b];
+      });
+      return ids;
+    }
+
+    while (guard++ < ceiling) {
+      if (Date.now() > deadline) break;
+      var needy = 0;
+      var minNow = Infinity;
+      for (i = 0; i < n; i++) {
+        if (played[i] < minNow) minNow = played[i];
+        if (played[i] < goal) needy++;
+      }
+      if (!needy || minNow >= goal) break;
+      var playCount = Math.min(maxPlay, needy - (needy % 4));
+      var fillers = false;
+      if (playCount < 4) {
+        if (!needy) break;
+        playCount = 4;
+        fillers = true;
+      }
+      var pool = ordered();
+      var chosen = null;
+      var tries = 0;
+      var seen = {};
+      while (tries < 40 && !chosen) {
+        tries++;
+        var playing;
+        if (!fillers) {
+          playing = [];
+          for (var s = 0; s < pool.length && playing.length < playCount; s++) {
+            if (played[pool[s]] < goal) playing.push(pool[s]);
+          }
+          if (playing.length < playCount) break;
+        } else {
+          var need = [];
+          var done = [];
+          for (s = 0; s < pool.length; s++) {
+            if (played[pool[s]] < goal) need.push(pool[s]);
+            else done.push(pool[s]);
+          }
+          if (need.length + done.length < 4) break;
+          playing = need.concat(done).slice(0, 4);
+        }
+        var key = playing.slice().sort(function (a, b) { return a - b; }).join(",");
+        if (seen[key]) {
+          if (pool.length > playCount) pool.push(pool.splice(playCount - 1, 1)[0]);
+          else break;
+          continue;
+        }
+        seen[key] = 1;
+        var seatings = collectSeatings(playing, partner, opp, rng, 1, 6000);
+        if (seatings.length) {
+          chosen = { playing: playing, tables: seatings[0].tables };
+          break;
+        }
+        /* Swap a marginal player with the next person on the same games and byes, so the sit-out stays fair. */
+        var edge = playing[playing.length - 1];
+        var swapped = false;
+        for (s = playCount; s < pool.length; s++) {
+          var alt = pool[s];
+          if (played[alt] !== played[edge] || byeCount[alt] !== byeCount[edge]) continue;
+          var tmp = pool[playCount - 1];
+          pool[playCount - 1] = pool[s];
+          pool[s] = tmp;
+          swapped = true;
+          break;
+        }
+        if (!swapped) break;
+      }
+      if (!chosen) break;
+      var inGame = {};
+      for (s = 0; s < chosen.playing.length; s++) inGame[chosen.playing[s]] = 1;
+      var byes = [];
+      for (s = 0; s < n; s++) if (!inGame[s]) byes.push(s);
+      commitTables(chosen.tables, partner, opp, true);
+      for (s = 0; s < chosen.playing.length; s++) played[chosen.playing[s]]++;
+      for (s = 0; s < byes.length; s++) byeCount[byes[s]]++;
+      rounds.push({ byes: byes, tables: chosen.tables });
+    }
+
+    var minPlayed = Infinity;
+    for (i = 0; i < n; i++) if (played[i] < minPlayed) minPlayed = played[i];
+    if (minPlayed === Infinity) minPlayed = 0;
+    return { rounds: rounds, minPlayed: minPlayed };
+  }
+
   function generateSchedule(players, options) {
     options = options || {};
     var names = (players || []).slice();
+    if (options.games) return generateGamesSchedule(names, options);
     var requested = Math.max(0, options.rounds | 0 || 0);
     var boards = Math.max(1, options.boards | 0 || 1);
     var seed = (options.seed == null ? 1 : options.seed) >>> 0;
@@ -564,6 +736,7 @@
         players: names,
         rounds: [],
         requestedRounds: requested,
+        mode: "rounds",
         boards: boards,
         seed: seed,
         upperBound: bound,
@@ -603,12 +776,52 @@
       players: names,
       rounds: named,
       requestedRounds: requested,
+      mode: "rounds",
       boards: boards,
       seed: seed,
       upperBound: bound,
       limited: built < requested,
       message: limitMessage(requested, built, bound, n)
     };
+  }
+
+  /* Round-by-round points. A bye is 0. An unscored game is not in the total yet. */
+  function progression(schedule, results) {
+    results = results || {};
+    var players = (schedule && schedule.players) || [];
+    var byName = {};
+    players.forEach(function (name) {
+      byName[name] = { name: name, cells: [], total: 0 };
+    });
+    (schedule.rounds || []).forEach(function (round, rIndex) {
+      var cell = {};
+      round.matches.forEach(function (match, mIndex) {
+        var result = results[rIndex + ":" + mIndex];
+        var scored = result && (result.winner === "home" || result.winner === "away");
+        var names = match.home.concat(match.away);
+        names.forEach(function (name) {
+          if (!scored) {
+            cell[name] = { text: "–", points: null };
+            return;
+          }
+          var winners = result.winner === "home" ? match.home : match.away;
+          var won = winners.indexOf(name) !== -1;
+          var pts = won ? 3 : (result.onDouble ? 2 : 1);
+          cell[name] = { text: String(pts), points: pts };
+        });
+      });
+      (round.byes || []).forEach(function (name) {
+        cell[name] = { text: "BYE", points: 0 };
+      });
+      players.forEach(function (name) {
+        var item = cell[name] || { text: "–", points: null };
+        if (!byName[name]) return;
+        byName[name].cells.push(item);
+        if (item.points != null) byName[name].total += item.points;
+      });
+    });
+    var order = scoreNight(schedule, results).map(function (row) { return row.name; });
+    return order.map(function (name) { return byName[name]; }).filter(Boolean);
   }
 
   /* Points: win 3, loss on a double 2, other loss 1, bye 0.
@@ -724,6 +937,7 @@
     upperBound: upperBound,
     generateSchedule: generateSchedule,
     scoreNight: scoreNight,
+    progression: progression,
     formatResultsText: formatResultsText
   };
 });

@@ -4,6 +4,7 @@ const {
   generateSchedule,
   upperBound,
   scoreNight,
+  progression,
   resolveRoster,
   DEFAULT_ROSTER,
   LEGACY_ROSTERS
@@ -265,6 +266,127 @@ test("results text is ready to paste into a group chat", () => {
   assert.match(text, /bye 0/);
   assert.match(text, /Amy & Bea beat Cal & Dee \(losers on a double\)/);
   assert.match(text, /pts\/game/);
+});
+
+function gamesOf(schedule) {
+  const games = new Map(schedule.players.map((name) => [name, 0]));
+  for (const round of schedule.rounds) {
+    const playing = new Set();
+    for (const match of round.matches) {
+      assert.equal(new Set([...match.home, ...match.away]).size, 4);
+      for (const name of [...match.home, ...match.away]) {
+        assert.equal(playing.has(name), false);
+        playing.add(name);
+        assert.equal(round.byes.includes(name), false);
+        games.set(name, games.get(name) + 1);
+      }
+    }
+    assert.equal(playing.size + round.byes.length, schedule.players.length);
+  }
+  return games;
+}
+
+function assertFairSitOuts(schedule) {
+  const players = schedule.players;
+  const count = new Map(players.map((name) => [name, 0]));
+  schedule.rounds.forEach((round, index) => {
+    const min = Math.min(...players.map((name) => count.get(name)));
+    const atMin = players.filter((name) => count.get(name) === min);
+    if (atMin.length >= round.byes.length) {
+      for (const bye of round.byes) {
+        assert.equal(count.get(bye), min, `round ${index + 1} sat ${bye} ahead of someone with fewer byes`);
+      }
+    } else {
+      for (const waiting of atMin) {
+        assert.ok(round.byes.includes(waiting), `round ${index + 1} skipped ${waiting}`);
+      }
+      for (const bye of round.byes) {
+        assert.ok(count.get(bye) === min || count.get(bye) === min + 1);
+      }
+    }
+    for (const bye of round.byes) count.set(bye, count.get(bye) + 1);
+    const max = Math.max(...players.map((name) => count.get(name)));
+    const minNow = Math.min(...players.map((name) => count.get(name)));
+    assert.ok(max - minNow <= 1, `bye spread ${minNow}..${max} after round ${index + 1}`);
+  });
+}
+
+test("games each: 16, 17, 18 and 19 players on 4 boards", () => {
+  const limits = { timeLimitMs: 4000, restarts: 8 };
+  const cases = [
+    { players: 16, rounds: 8, lastMatches: 4, byes: 0 },
+    { players: 17, rounds: 9, lastMatches: 2, byes: 9 },
+    { players: 18, rounds: 9, lastMatches: 4, byes: 2 },
+    { players: 19, rounds: 10, lastMatches: 2, byes: 11 }
+  ];
+  for (const item of cases) {
+    const players = names(item.players);
+    const started = Date.now();
+    const schedule = generateSchedule(players, { games: 8, boards: 4, seed: 2, ...limits });
+    const ms = Date.now() - started;
+    assert.equal(schedule.limited, false, `${item.players}: ${schedule.message}`);
+    assert.equal(schedule.rounds.length, item.rounds, `${item.players} rounds`);
+    assert.ok(ms < 4000, `${item.players} took ${ms}ms`);
+    for (const [pair, times] of partnerMap(schedule)) assert.equal(times, 1, pair);
+    const games = gamesOf(schedule);
+    for (const player of players) assert.equal(games.get(player), 8, player);
+    assertFairSitOuts(schedule);
+    for (const round of schedule.rounds) {
+      assert.ok(round.matches.length <= 4);
+      assert.ok(round.matches.every((match) => match.board >= 1 && match.board <= 4 && match.wave === 1));
+    }
+    const last = schedule.rounds[schedule.rounds.length - 1];
+    assert.equal(last.matches.length, item.lastMatches, `${item.players} last round`);
+    assert.equal(last.byes.length, item.byes, `${item.players} last byes`);
+  }
+});
+
+test("a short board count still gets everyone to the games target", () => {
+  const players = names(16);
+  const schedule = generateSchedule(players, { games: 4, boards: 2, seed: 1, timeLimitMs: 4000 });
+  assert.equal(schedule.limited, false, schedule.message);
+  assert.equal(schedule.rounds.length, 8);
+  const games = gamesOf(schedule);
+  for (const player of players) assert.equal(games.get(player), 4, player);
+  for (const round of schedule.rounds) {
+    assert.equal(round.matches.length, 2);
+    assert.equal(round.byes.length, 8);
+  }
+  assertFairSitOuts(schedule);
+  for (const [pair, times] of partnerMap(schedule)) assert.equal(times, 1, pair);
+});
+
+test("games beyond the partner cap are reported and capped", () => {
+  const schedule = generateSchedule(names(5), { games: 5, boards: 2, seed: 1, timeLimitMs: 3000 });
+  const games = gamesOf(schedule);
+  for (const [, count] of games) assert.equal(count, 4);
+  assert.equal(schedule.limited, true);
+  assert.match(schedule.message, /isn.t possible/);
+  assertFairSitOuts(schedule);
+});
+
+test("round-by-round points show a bye as BYE and keep a running total", () => {
+  const schedule = {
+    players: ["Amy", "Bea", "Cal", "Dee", "Eve"],
+    rounds: [
+      { byes: ["Eve"], matches: [{ home: ["Amy", "Bea"], away: ["Cal", "Dee"], board: 1, wave: 1 }] },
+      { byes: ["Amy"], matches: [{ home: ["Bea", "Cal"], away: ["Dee", "Eve"], board: 1, wave: 1 }] }
+    ]
+  };
+  const rows = progression(schedule, {
+    "0:0": { winner: "home", onDouble: false }
+  });
+  const byName = Object.fromEntries(rows.map((row) => [row.name, row]));
+  assert.equal(byName.Eve.cells[0].text, "BYE");
+  assert.equal(byName.Eve.cells[0].points, 0);
+  assert.equal(byName.Amy.cells[0].text, "3");
+  assert.equal(byName.Cal.cells[0].text, "1");
+  assert.equal(byName.Amy.cells[1].text, "BYE");
+  assert.equal(byName.Bea.cells[1].text, "–");
+  assert.equal(byName.Amy.total, 3);
+  assert.equal(byName.Eve.total, 0);
+  assert.equal(byName.Bea.total, 3);
+  assert.deepEqual(rows.map((row) => row.name).slice(0, 2), ["Amy", "Bea"]);
 });
 
 test("tie break is points, then wins, then name", () => {
