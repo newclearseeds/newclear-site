@@ -243,21 +243,34 @@ html body button.primary-block {
   width: 100%;
 }
 
-a.screen-link {
-  display: block;
-  margin-top: 0.55rem;
-  border-radius: 0.9rem;
-  border: 1px solid var(--dc-blue-light);
-  background: #fff;
-  color: var(--dc-navy);
-  font-weight: 800;
-  text-align: center;
-  text-decoration: none;
-  padding: 0.7rem 1rem;
+.social-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
-a.screen-link:hover {
-  background: #f8fafc;
+a.big-screen-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.25rem;
+  box-sizing: border-box;
+  border-radius: 0.9rem;
+  border: 1px solid var(--dc-red-dark);
+  background: var(--dc-red);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  padding: 0.85rem 1rem;
+}
+
+a.big-screen-btn:hover {
+  background: var(--dc-red-dark);
+  color: #fff;
 }
 
 .banner {
@@ -919,10 +932,11 @@ html.dark .prog-table td:first-child {
   background: #172f43;
 }
 
-html.dark a.screen-link {
-  background: #102232;
-  color: #f3f7fb;
-  border-color: #58748c;
+html.dark a.big-screen-btn,
+html.dark a.big-screen-btn:hover {
+  background: var(--dc-red);
+  color: #fff;
+  border-color: #d25a53;
 }
 
 @media print {
