@@ -930,6 +930,133 @@
     return round.matches.indexOf(match);
   }
 
+  var PRIZE_KEYS = ["winner", "runner", "peg", "score"];
+
+  function money(value) {
+    var n = Number(value);
+    if (!isFinite(n)) return 0;
+    return Math.round(n * 100) / 100;
+  }
+
+  var DEFAULT_PERCENT_SPLIT = { winner: 40, runner: 30, peg: 15, score: 15 };
+  var LEGACY_EVEN_SPLIT = { winner: 25, runner: 25, peg: 25, score: 25 };
+
+  function copySplit(split) {
+    return {
+      winner: money(split.winner),
+      runner: money(split.runner),
+      peg: money(split.peg),
+      score: money(split.score)
+    };
+  }
+
+  function sameSplit(a, b) {
+    return PRIZE_KEYS.every(function (key) { return money(a[key]) === money(b[key]); });
+  }
+
+  function defaultSplit() {
+    return copySplit(DEFAULT_PERCENT_SPLIT);
+  }
+
+  /* Old nights saved the first default, 25% each, with no splitChosen flag.
+     An organiser who later picks Equal split sets splitChosen, so a reload keeps 25s. */
+  function adoptSavedSplit(splitMode, split, splitChosen) {
+    var mode = splitMode === "dollars" ? "dollars" : "percent";
+    if (!split || typeof split !== "object") {
+      return { splitMode: "percent", split: defaultSplit(), migrated: false };
+    }
+    var cleaned = {};
+    PRIZE_KEYS.forEach(function (key) {
+      var value = Number(split[key]);
+      cleaned[key] = isFinite(value) && value >= 0 ? money(value) : 0;
+    });
+    if (splitChosen) return { splitMode: mode, split: cleaned, migrated: false };
+    if (mode === "percent" && sameSplit(cleaned, LEGACY_EVEN_SPLIT)) {
+      return { splitMode: "percent", split: defaultSplit(), migrated: true };
+    }
+    return { splitMode: mode, split: cleaned, migrated: false };
+  }
+
+  function equalSplit(mode, pool) {
+    if (mode === "dollars") {
+      var cents = Math.round(money(pool) * 100);
+      var base = Math.floor(cents / 4);
+      var extra = cents - base * 4;
+      var out = {};
+      PRIZE_KEYS.forEach(function (key, i) {
+        out[key] = (base + (i < extra ? 1 : 0)) / 100;
+      });
+      return out;
+    }
+    return { winner: 25, runner: 25, peg: 25, score: 25 };
+  }
+
+  function prizeAmounts(pool, mode, split) {
+    split = split || {};
+    var sum = 0;
+    PRIZE_KEYS.forEach(function (key) { sum += Number(split[key]) || 0; });
+    sum = money(sum);
+    var amounts = {};
+    if (mode === "dollars") {
+      PRIZE_KEYS.forEach(function (key) { amounts[key] = money(split[key] || 0); });
+      return {
+        ok: Math.abs(sum - money(pool)) < 0.02,
+        sum: sum,
+        target: money(pool),
+        amounts: amounts,
+        mode: "dollars"
+      };
+    }
+    PRIZE_KEYS.forEach(function (key) {
+      amounts[key] = money(money(pool) * (Number(split[key]) || 0) / 100);
+    });
+    var cents = PRIZE_KEYS.reduce(function (total, key) { return total + Math.round(amounts[key] * 100); }, 0);
+    var poolCents = Math.round(money(pool) * 100);
+    amounts.score = money(amounts.score + (poolCents - cents) / 100);
+    return {
+      ok: Math.abs(sum - 100) < 0.05,
+      sum: sum,
+      target: 100,
+      amounts: amounts,
+      mode: "percent"
+    };
+  }
+
+  function prizePlaces(rows) {
+    var scored = (rows || []).filter(function (row) { return row.points > 0; });
+    if (!scored.length) return { winners: [], runners: [] };
+    var top = scored[0].points;
+    var winners = scored.filter(function (row) { return row.points === top; });
+    var rest = scored.filter(function (row) { return row.points !== top; });
+    var runners = [];
+    if (rest.length) {
+      var next = rest[0].points;
+      runners = rest.filter(function (row) { return row.points === next; });
+    }
+    return { winners: winners, runners: runners };
+  }
+
+  function prizeNames(rows) {
+    var names = (rows || []).map(function (row) { return row.name || row; });
+    if (!names.length) return "—";
+    if (names.length === 1) return names[0];
+    return names.join(" & ") + " (tie)";
+  }
+
+  function recordMark(current, player, value, replace, maxValue) {
+    var n = Math.round(Number(value));
+    if (!player || !isFinite(n) || n <= 0) return { record: current || null, note: "Enter a player and a number." };
+    if (maxValue && n > maxValue) return { record: current || null, note: "The highest is " + maxValue + "." };
+    if (!current || replace) return { record: { value: n, players: [player] }, note: "" };
+    if (n > current.value) return { record: { value: n, players: [player] }, note: "" };
+    if (n === current.value) {
+      var players = current.players.slice();
+      if (players.indexOf(player) === -1) players.push(player);
+      return { record: { value: n, players: players }, note: players.length > 1 ? "Tie for the lead." : "" };
+    }
+    return { record: current, note: "That's under the current " + current.value + "." };
+  }
+
   return {
     DEFAULT_ROSTER: DEFAULT_ROSTER,
     LEGACY_ROSTERS: LEGACY_ROSTERS,
@@ -938,6 +1065,14 @@
     generateSchedule: generateSchedule,
     scoreNight: scoreNight,
     progression: progression,
-    formatResultsText: formatResultsText
+    formatResultsText: formatResultsText,
+    money: money,
+    defaultSplit: defaultSplit,
+    adoptSavedSplit: adoptSavedSplit,
+    equalSplit: equalSplit,
+    prizeAmounts: prizeAmounts,
+    prizePlaces: prizePlaces,
+    prizeNames: prizeNames,
+    recordMark: recordMark
   };
 });

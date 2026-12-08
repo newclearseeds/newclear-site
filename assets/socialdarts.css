@@ -734,6 +734,110 @@ html.dark .hint a {
   font-weight: 800;
 }
 
+.pool-total {
+  margin: 0.35rem 0 0;
+  font-size: 1.45rem;
+  font-weight: 850;
+  color: var(--dc-navy);
+}
+
+.prize-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  margin: 0.35rem 0 0.75rem;
+}
+
+.prize-holders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.prize-hold {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  border: 1px solid var(--dc-blue-light);
+  border-radius: 0.8rem;
+  padding: 0.55rem 0.7rem;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.prize-hold span {
+  color: #526b80;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.prize-hold strong {
+  font-size: 1rem;
+}
+
+.prize-hold b {
+  color: var(--dc-red);
+  font-size: 1.05rem;
+}
+
+.unpaid-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+  margin: 0.35rem 0 0.8rem;
+}
+
+.unpaid {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.2rem;
+  font-weight: 700;
+}
+
+.mark-form {
+  margin-top: 0.45rem;
+}
+
+.mark-form .guest-form {
+  flex-wrap: wrap;
+}
+
+.mark-form select {
+  min-width: 8rem;
+  border: 1px solid var(--dc-blue-light);
+  border-radius: 0.9rem;
+  background: #fff;
+  color: var(--dc-navy);
+  font-size: 1rem;
+  padding: 0.7rem 0.8rem;
+}
+
+html.dark .pool-total,
+html.dark .prize-hold strong {
+  color: #f3f7fb;
+}
+
+html.dark .prize-hold {
+  background: rgba(16, 34, 50, 0.55);
+  border-color: #58748c;
+}
+
+html.dark .mark-form select {
+  background: #102232;
+  color: #f3f7fb;
+  border-color: #58748c;
+}
+
+@media (min-width: 700px) {
+  .prize-grid,
+  .prize-holders {
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+  }
+}
+
 html.tv-mode,
 html.tv-mode body {
   background: #121212 !important;
@@ -761,10 +865,52 @@ html.tv-mode body {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  height: 3rem;
+  height: 2.7rem;
   padding: 0 0.75rem;
   background: #1e1e1e;
   border-bottom: 1px solid #5a5a5a;
+}
+
+.tv-prizes {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem 0.8rem;
+  height: 2.05rem;
+  padding: 0 0.6rem;
+  overflow: hidden;
+  background: #181818;
+  border-bottom: 1px solid #5a5a5a;
+  color: #f2f2f2;
+  font-size: clamp(12px, 1.45vh, 16px);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tv-prize {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tv-prize em {
+  color: #9ad7ff;
+  font-style: normal;
+  font-weight: 800;
+  margin-right: 0.25rem;
+}
+
+.tv-prize b {
+  color: #b6ffd0;
+  font-weight: 800;
+}
+
+.tv-prizes.warn {
+  background: #3a2c12;
+}
+
+.tv-prizes .warn-text {
+  color: #ffc14d;
 }
 
 .tv-title {
@@ -824,7 +970,7 @@ html.tv-mode body .tv-actions button {
   table-layout: fixed;
   background: #161616;
   color: #f4f4f4;
-  font-size: clamp(14px, calc((100vh - 3rem) / (var(--players) + 1) * 0.46), 34px);
+  font-size: clamp(13px, calc((100vh - 4.75rem) / (var(--players) + 1) * 0.44), 32px);
   font-variant-numeric: tabular-nums;
 }
 
