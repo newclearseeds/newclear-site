@@ -9,6 +9,8 @@ const {
   DEFAULT_ROSTER,
   LEGACY_ROSTERS,
   equalSplit,
+  defaultSplit,
+  adoptSavedSplit,
   prizeAmounts,
   prizePlaces,
   prizeNames,
@@ -392,6 +394,26 @@ test("round-by-round points show a bye as BYE and keep a running total", () => {
   assert.equal(byName.Eve.total, 0);
   assert.equal(byName.Bea.total, 3);
   assert.deepEqual(rows.map((row) => row.name).slice(0, 2), ["Amy", "Bea"]);
+});
+
+test("default prize split is 40/30/15/15 and the old 25s migrate", () => {
+  assert.deepEqual(defaultSplit(), { winner: 40, runner: 30, peg: 15, score: 15 });
+  const amounts = prizeAmounts(100, "percent", defaultSplit());
+  assert.equal(amounts.ok, true);
+  assert.deepEqual(amounts.amounts, { winner: 40, runner: 30, peg: 15, score: 15 });
+  const migrated = adoptSavedSplit("percent", { winner: 25, runner: 25, peg: 25, score: 25 }, false);
+  assert.equal(migrated.migrated, true);
+  assert.deepEqual(migrated.split, defaultSplit());
+  const custom = adoptSavedSplit("percent", { winner: 50, runner: 20, peg: 20, score: 10 }, false);
+  assert.equal(custom.migrated, false);
+  assert.deepEqual(custom.split, { winner: 50, runner: 20, peg: 20, score: 10 });
+  const chosenEven = adoptSavedSplit("percent", equalSplit("percent"), true);
+  assert.equal(chosenEven.migrated, false);
+  assert.deepEqual(chosenEven.split, { winner: 25, runner: 25, peg: 25, score: 25 });
+  const dollarEven = adoptSavedSplit("dollars", { winner: 25, runner: 25, peg: 25, score: 25 }, false);
+  assert.equal(dollarEven.splitMode, "dollars");
+  assert.equal(dollarEven.migrated, false);
+  assert.deepEqual(dollarEven.split, { winner: 25, runner: 25, peg: 25, score: 25 });
 });
 
 test("prize pool splits equally and warns when it does not add up", () => {

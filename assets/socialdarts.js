@@ -55,18 +55,6 @@
     return Math.min(max, Math.max(min, SCHED.money(value)));
   }
 
-  function cleanSplit(split, mode) {
-    var base = mode === "dollars"
-      ? { winner: 0, runner: 0, peg: 0, score: 0 }
-      : { winner: 25, runner: 25, peg: 25, score: 25 };
-    if (!split || typeof split !== "object") return base;
-    ["winner", "runner", "peg", "score"].forEach(function (key) {
-      var value = Number(split[key]);
-      base[key] = isFinite(value) && value >= 0 ? SCHED.money(value) : base[key];
-    });
-    return base;
-  }
-
   function cleanMark(mark, maxValue) {
     if (!mark || typeof mark !== "object") return null;
     var value = Math.round(Number(mark.value));
@@ -93,7 +81,8 @@
       roundFocus: 0,
       entryFee: 5,
       splitMode: "percent",
-      split: { winner: 25, runner: 25, peg: 25, score: 25 },
+      split: SCHED.defaultSplit(),
+      splitChosen: false,
       unpaid: [],
       peg: null,
       highScore: null
@@ -121,8 +110,11 @@
     base.results = data.results && typeof data.results === "object" ? data.results : {};
     base.roundFocus = clamp(data.roundFocus, 0, 40, 0);
     base.entryFee = clampMoney(data.entryFee, 0, 500, 5);
-    base.splitMode = data.splitMode === "dollars" ? "dollars" : "percent";
-    base.split = cleanSplit(data.split, base.splitMode);
+    var adopted = SCHED.adoptSavedSplit(data.splitMode, data.split, data.splitChosen === true);
+    base.splitMode = adopted.splitMode;
+    base.split = adopted.split;
+    base.splitChosen = data.splitChosen === true || adopted.migrated;
+    base._migratedSplit = adopted.migrated;
     base.unpaid = Array.isArray(data.unpaid)
       ? data.unpaid.filter(function (name) { return typeof name === "string" && name.trim(); })
       : [];
@@ -142,6 +134,10 @@
   }
 
   var state = loadState(loadRoster());
+  if (state._migratedSplit) {
+    delete state._migratedSplit;
+    try { localStorage.setItem(NIGHT_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+  }
 
   function save() {
     try {
@@ -554,6 +550,7 @@
       + '<button type="button" class="secondary' + (dollars ? "" : " is-on") + '" data-action="prize-mode" data-mode="percent" aria-pressed="' + (dollars ? "false" : "true") + '">Percent</button>'
       + '<button type="button" class="secondary' + (dollars ? " is-on" : "") + '" data-action="prize-mode" data-mode="dollars" aria-pressed="' + (dollars ? "true" : "false") + '">Dollars</button>'
       + '<button type="button" class="secondary" data-action="prize-equal">Equal split</button>'
+      + '<button type="button" class="secondary" data-action="prize-default">Default 40/30/15/15</button>'
       + "</div>"
       + '<div class="prize-grid">' + fields + "</div>"
       + warn
@@ -827,6 +824,7 @@
     var keptFee = state.entryFee;
     var keptSplitMode = state.splitMode;
     var keptSplit = state.split;
+    var keptSplitChosen = state.splitChosen;
     state = blankState(roster);
     state.roundsRequested = keptRounds;
     state.boards = keptBoards;
@@ -835,6 +833,7 @@
     state.entryFee = keptFee;
     state.splitMode = keptSplitMode;
     state.split = keptSplit;
+    state.splitChosen = keptSplitChosen;
     prizeNote = "";
     state.date = todayISO();
     modal = null;
@@ -861,6 +860,7 @@
         var snap = prizeSnapshot(state.schedule ? SCHED.scoreNight(state.schedule, state.results) : []);
         state.split = convertSplit(state.splitMode, nextMode, state.split, snap.pool);
         state.splitMode = nextMode;
+        state.splitChosen = true;
         save();
         render();
       }
@@ -869,6 +869,15 @@
     if (action === "prize-equal") {
       var poolSnap = prizeSnapshot(state.schedule ? SCHED.scoreNight(state.schedule, state.results) : []);
       state.split = SCHED.equalSplit(state.splitMode, poolSnap.pool);
+      state.splitChosen = true;
+      save();
+      render();
+      return;
+    }
+    if (action === "prize-default") {
+      state.splitMode = "percent";
+      state.split = SCHED.defaultSplit();
+      state.splitChosen = true;
       save();
       render();
       return;
@@ -1025,7 +1034,10 @@
     if (el.id === "entry-fee") state.entryFee = clampMoney(el.value, 0, 500, state.entryFee);
     if (el.id && el.id.indexOf("split-") === 0) {
       var key = el.id.slice(6);
-      if (state.split[key] != null) state.split[key] = Math.max(0, SCHED.money(el.value));
+      if (state.split[key] != null) {
+        state.split[key] = Math.max(0, SCHED.money(el.value));
+        state.splitChosen = true;
+      }
     }
     if (el.id === "boards") {
       state.boards = clamp(parseInt(el.value, 10), 1, 8, state.boards || 2);

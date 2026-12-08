@@ -938,6 +938,45 @@
     return Math.round(n * 100) / 100;
   }
 
+  var DEFAULT_PERCENT_SPLIT = { winner: 40, runner: 30, peg: 15, score: 15 };
+  var LEGACY_EVEN_SPLIT = { winner: 25, runner: 25, peg: 25, score: 25 };
+
+  function copySplit(split) {
+    return {
+      winner: money(split.winner),
+      runner: money(split.runner),
+      peg: money(split.peg),
+      score: money(split.score)
+    };
+  }
+
+  function sameSplit(a, b) {
+    return PRIZE_KEYS.every(function (key) { return money(a[key]) === money(b[key]); });
+  }
+
+  function defaultSplit() {
+    return copySplit(DEFAULT_PERCENT_SPLIT);
+  }
+
+  /* Old nights saved the first default, 25% each, with no splitChosen flag.
+     An organiser who later picks Equal split sets splitChosen, so a reload keeps 25s. */
+  function adoptSavedSplit(splitMode, split, splitChosen) {
+    var mode = splitMode === "dollars" ? "dollars" : "percent";
+    if (!split || typeof split !== "object") {
+      return { splitMode: "percent", split: defaultSplit(), migrated: false };
+    }
+    var cleaned = {};
+    PRIZE_KEYS.forEach(function (key) {
+      var value = Number(split[key]);
+      cleaned[key] = isFinite(value) && value >= 0 ? money(value) : 0;
+    });
+    if (splitChosen) return { splitMode: mode, split: cleaned, migrated: false };
+    if (mode === "percent" && sameSplit(cleaned, LEGACY_EVEN_SPLIT)) {
+      return { splitMode: "percent", split: defaultSplit(), migrated: true };
+    }
+    return { splitMode: mode, split: cleaned, migrated: false };
+  }
+
   function equalSplit(mode, pool) {
     if (mode === "dollars") {
       var cents = Math.round(money(pool) * 100);
@@ -1028,6 +1067,8 @@
     progression: progression,
     formatResultsText: formatResultsText,
     money: money,
+    defaultSplit: defaultSplit,
+    adoptSavedSplit: adoptSavedSplit,
     equalSplit: equalSplit,
     prizeAmounts: prizeAmounts,
     prizePlaces: prizePlaces,
