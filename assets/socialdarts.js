@@ -202,49 +202,78 @@
 
   function renderBoard() {
     var schedule = state.schedule;
-    var rows = schedule ? SCHED.scoreNight(schedule, state.results) : [];
+    var scored = schedule ? SCHED.scoreNight(schedule, state.results) : [];
     var prog = schedule && schedule.rounds ? SCHED.progression(schedule, state.results) : [];
+    var stats = {};
+    scored.forEach(function (row) { stats[row.name] = row; });
     var done = schedule ? resultCount() : 0;
-    var total = schedule ? matchCount(schedule) : 0;
-    var rowCount = Math.max(1, Math.min(12, Math.ceil(rows.length / 2) || 1));
-    var rank = rows.map(function (row, i) {
-      return '<div class="tv-row' + (i === 0 ? " leader" : "") + '">'
-        + '<span class="tv-pos">' + (i + 1) + "</span>"
-        + '<span class="tv-name">' + esc(row.name) + "</span>"
-        + '<span class="tv-pts">' + row.points + "</span>"
-        + '<span class="tv-meta">' + row.played + " played · " + row.wins + " wins · "
-        + row.byes + (row.byes === 1 ? " bye" : " byes") + "</span>"
-        + "</div>";
-    }).join("");
-    var grid = "";
-    if (prog.length && schedule.rounds.length) {
-      var head = schedule.rounds.map(function (_, i) { return "<th>R" + (i + 1) + "</th>"; }).join("");
-      var body = prog.map(function (row) {
-        var cells = row.cells.map(function (cell) {
-          var cls = cell.text === "BYE" ? "bye" : (cell.text === "–" ? "pending" : "");
-          return "<td" + (cls ? ' class="' + cls + '"' : "") + ">" + esc(cell.text) + "</td>";
-        }).join("");
-        return "<tr><th>" + esc(row.name) + '</th><td class="total">' + row.total + "</td>" + cells + "</tr>";
-      }).join("");
-      grid = '<div class="tv-grid-wrap"><table class="tv-grid"><thead><tr><th>Player</th><th>Total</th>'
-        + head + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+    var matchTotal = schedule ? matchCount(schedule) : 0;
+    var roundCount = schedule && schedule.rounds ? schedule.rounds.length : 0;
+    var latest = -1;
+    if (schedule) {
+      schedule.rounds.forEach(function (round, r) {
+        var any = round.matches.some(function (_, m) {
+          var result = state.results[r + ":" + m];
+          return result && (result.winner === "home" || result.winner === "away");
+        });
+        if (any) latest = r;
+      });
     }
+    var players = Math.max(prog.length, 1);
+    var roundHeads = "";
+    for (var r = 0; r < roundCount; r++) {
+      roundHeads += '<th class="rnd' + (r === latest ? " latest" : "") + '">R' + (r + 1) + "</th>";
+    }
+    var body = prog.map(function (row, i) {
+      var info = stats[row.name] || { played: 0, wins: 0, byes: 0, ppg: null };
+      var ppg = info.ppg == null ? "–" : info.ppg.toFixed(1);
+      var cells = (row.cells || []).map(function (cell, c) {
+        var kind = cell.text === "BYE" ? "bye" : (cell.points == null ? "pending" : "num");
+        var shown = kind === "pending" ? "–" : cell.text;
+        return '<td class="' + kind + (c === latest ? " latest" : "") + '">' + esc(shown) + "</td>";
+      }).join("");
+      return '<tr' + (i === 0 ? ' class="leader"' : "") + ">"
+        + '<td class="pos">' + (i + 1) + "</td>"
+        + '<th class="player">' + esc(row.name) + "</th>"
+        + cells
+        + '<td class="total">' + row.total + "</td>"
+        + '<td class="stat">' + info.played + "</td>"
+        + '<td class="stat">' + info.wins + "</td>"
+        + '<td class="stat">' + info.byes + "</td>"
+        + '<td class="stat ppg">' + ppg + "</td>"
+        + "</tr>";
+    }).join("");
+    var sheet = prog.length
+      ? '<div class="sheet-wrap"><table class="sheet">'
+        + "<colgroup>"
+        + '<col class="c-pos"><col class="c-player">'
+        + roundHeads.replace(/<th class="rnd( latest)?">R\d+<\/th>/g, '<col class="c-rnd">')
+        + '<col class="c-total"><col class="c-stat"><col class="c-stat"><col class="c-stat"><col class="c-ppg">'
+        + "</colgroup>"
+        + "<thead><tr>"
+        + "<th>Pos</th><th class=\"player\">Player</th>"
+        + roundHeads
+        + '<th class="total">Total</th><th class="stat">P</th><th class="stat">W</th><th class="stat">Bye</th><th class="stat">/G</th>'
+        + "</tr></thead><tbody>" + body + "</tbody></table></div>"
+      : '<p class="tv-empty">No draw yet. Generate the night on the scoring screen.</p>';
     document.documentElement.classList.add("tv-mode");
     root.innerHTML = ''
       + '<div class="tv">'
       + '<header class="tv-head">'
-      + "<div><p class=\"tv-kicker\">Bombardiers social · live</p>"
+      + '<div class="tv-title"><span class="tv-kicker">Bombardiers social</span>'
       + "<h1>" + esc(dateLabel(state.date) || "Social night") + "</h1></div>"
       + '<div class="tv-actions">'
-      + '<span class="tv-count">' + (total ? done + "/" + total + " scored" : "Waiting for a draw") + "</span>"
+      + '<span class="tv-count">' + (matchTotal ? done + "/" + matchTotal + " scored" : "Waiting for a draw") + "</span>"
       + '<button type="button" data-action="fullscreen">Full screen</button>'
       + '<a href="socialdarts.html">Scoring</a>'
       + "</div></header>"
-      + '<div class="tv-ranks rows-' + rowCount + '">'
-      + (rank || '<p class="tv-empty">No draw yet. Generate the night on the scoring screen.</p>')
-      + "</div>"
-      + grid
+      + sheet
       + "</div>";
+    var tv = root.querySelector(".tv");
+    if (tv) {
+      tv.style.setProperty("--players", String(players));
+      tv.style.setProperty("--rounds", String(Math.max(roundCount, 1)));
+    }
   }
 
   function render() {
