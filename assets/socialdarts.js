@@ -296,7 +296,8 @@
 
   function header(dark) {
     return ''
-      + '<header class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">'
+      + '<header class="social-header">'
+      + '<div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">'
       + '<div class="association-brand">'
       + '<img class="association-logo" src="assets/balmain-darts-logo.png" alt="Balmain and Districts Amateur Darts Association tiger logo">'
       + "<div>"
@@ -309,7 +310,9 @@
       + '<a class="main-site-link px-3 py-2 rounded-2xl border" href="setdoubles.html">Set Doubles</a>'
       + '<button type="button" class="px-3 py-2 rounded-2xl border" data-action="theme" aria-pressed="' + (dark ? "true" : "false") + '">'
       + (dark ? "☀ Light" : "☾ Dark")
-      + "</button></div></header>";
+      + "</button></div></div>"
+      + '<a class="big-screen-btn no-print" href="socialdarts.html?view=board" target="social-board" rel="noopener">Big screen leaderboard</a>'
+      + "</header>";
   }
 
   function rulesCard() {
@@ -380,7 +383,6 @@
       + "</div>"
       + '<button type="button" class="primary-block" data-action="generate"' + (present.length < 4 ? " disabled" : "") + ">"
       + label + "</button>"
-      + '<a class="screen-link" href="socialdarts.html?view=board" target="social-board">Big screen</a>'
       + '<p class="hint spaced">' + hint
       + present.length + (present.length === 1 ? " player is" : " players are") + " ticked.</p>"
       + "</section>";
