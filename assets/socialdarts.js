@@ -53,6 +53,8 @@
       version: 1,
       date: todayISO(),
       roundsRequested: 10,
+      scheduleMode: "rounds",
+      gamesEach: 8,
       boards: 2,
       selected: roster.slice(),
       guests: [],
@@ -68,6 +70,8 @@
     if (!data || data.version !== 1) return base;
     base.date = typeof data.date === "string" && data.date ? data.date : base.date;
     base.roundsRequested = clamp(data.roundsRequested, 1, 30, 10);
+    base.scheduleMode = data.scheduleMode === "games" ? "games" : "rounds";
+    base.gamesEach = clamp(data.gamesEach, 1, 30, 8);
     base.boards = clamp(data.boards, 1, 8, 2);
     base.selected = Array.isArray(data.selected)
       ? data.selected.filter(function (name) { return typeof name === "string"; })
@@ -128,6 +132,12 @@
   function drawIsStale() {
     if (!state.schedule) return false;
     if (!sameSet(presentNames(), state.schedule.players || [])) return true;
+    var mode = state.schedule.mode || "rounds";
+    if ((state.scheduleMode || "rounds") !== mode) return true;
+    if (mode === "games") {
+      return (state.gamesEach | 0) !== (state.schedule.gamesEach | 0)
+        || (state.boards | 0) !== (state.schedule.boards | 0);
+    }
     return (state.roundsRequested | 0) !== (state.schedule.requestedRounds | 0);
   }
 
@@ -164,6 +174,8 @@
         };
       }),
       requestedRounds: schedule.requestedRounds,
+      mode: schedule.mode || "rounds",
+      gamesEach: schedule.gamesEach,
       boards: count,
       seed: schedule.seed,
       upperBound: schedule.upperBound,
@@ -186,7 +198,60 @@
     return focus;
   }
 
+  var boardMode = /(?:^|[?&])view=board(?:&|$)/.test(location.search);
+
+  function renderBoard() {
+    var schedule = state.schedule;
+    var rows = schedule ? SCHED.scoreNight(schedule, state.results) : [];
+    var prog = schedule && schedule.rounds ? SCHED.progression(schedule, state.results) : [];
+    var done = schedule ? resultCount() : 0;
+    var total = schedule ? matchCount(schedule) : 0;
+    var rowCount = Math.max(1, Math.min(12, Math.ceil(rows.length / 2) || 1));
+    var rank = rows.map(function (row, i) {
+      return '<div class="tv-row' + (i === 0 ? " leader" : "") + '">'
+        + '<span class="tv-pos">' + (i + 1) + "</span>"
+        + '<span class="tv-name">' + esc(row.name) + "</span>"
+        + '<span class="tv-pts">' + row.points + "</span>"
+        + '<span class="tv-meta">' + row.played + " played · " + row.wins + " wins · "
+        + row.byes + (row.byes === 1 ? " bye" : " byes") + "</span>"
+        + "</div>";
+    }).join("");
+    var grid = "";
+    if (prog.length && schedule.rounds.length) {
+      var head = schedule.rounds.map(function (_, i) { return "<th>R" + (i + 1) + "</th>"; }).join("");
+      var body = prog.map(function (row) {
+        var cells = row.cells.map(function (cell) {
+          var cls = cell.text === "BYE" ? "bye" : (cell.text === "–" ? "pending" : "");
+          return "<td" + (cls ? ' class="' + cls + '"' : "") + ">" + esc(cell.text) + "</td>";
+        }).join("");
+        return "<tr><th>" + esc(row.name) + '</th><td class="total">' + row.total + "</td>" + cells + "</tr>";
+      }).join("");
+      grid = '<div class="tv-grid-wrap"><table class="tv-grid"><thead><tr><th>Player</th><th>Total</th>'
+        + head + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+    }
+    document.documentElement.classList.add("tv-mode");
+    root.innerHTML = ''
+      + '<div class="tv">'
+      + '<header class="tv-head">'
+      + "<div><p class=\"tv-kicker\">Bombardiers social · live</p>"
+      + "<h1>" + esc(dateLabel(state.date) || "Social night") + "</h1></div>"
+      + '<div class="tv-actions">'
+      + '<span class="tv-count">' + (total ? done + "/" + total + " scored" : "Waiting for a draw") + "</span>"
+      + '<button type="button" data-action="fullscreen">Full screen</button>'
+      + '<a href="socialdarts.html">Scoring</a>'
+      + "</div></header>"
+      + '<div class="tv-ranks rows-' + rowCount + '">'
+      + (rank || '<p class="tv-empty">No draw yet. Generate the night on the scoring screen.</p>')
+      + "</div>"
+      + grid
+      + "</div>";
+  }
+
   function render() {
+    if (boardMode) {
+      renderBoard();
+      return;
+    }
     var y = window.scrollY;
     var active = document.activeElement;
     var isField = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
@@ -222,6 +287,7 @@
       + (state.schedule && state.schedule.rounds.length ? scoreStrip(rows) : "")
       + roundCard()
       + leaderboardCard(rows)
+      + progressionCard()
       + actionsCard()
       + printSheet(rows)
       + modalView()
@@ -289,20 +355,33 @@
 
   function settingsCard(present) {
     var label = state.schedule && state.schedule.rounds.length ? "Regenerate draw" : "Generate draw";
+    var gamesMode = state.scheduleMode === "games";
+    var lengthField = gamesMode
+      ? '<div class="field"><label for="games-each">Games each</label>'
+        + '<input id="games-each" type="number" inputmode="numeric" min="1" max="30" value="' + esc(state.gamesEach) + '"></div>'
+      : '<div class="field"><label for="rounds">Rounds</label>'
+        + '<input id="rounds" type="number" inputmode="numeric" min="1" max="30" value="' + esc(state.roundsRequested) + '"></div>';
+    var hint = gamesMode
+      ? "Everyone plays this many games. Extra rounds cover byes and a short board count. Partners still never repeat. "
+      : "Default is 10 rounds. Each round is one leg of 601 per player, or a bye when the numbers aren’t a multiple of 4. ";
     return ''
       + '<section class="card no-print">'
       + '<h2>The night</h2>'
+      + '<div class="text-actions" role="group" aria-label="How to build the night">'
+      + '<button type="button" class="secondary' + (gamesMode ? "" : " is-on") + '" data-action="mode" data-mode="rounds" aria-pressed="' + (gamesMode ? "false" : "true") + '">By rounds</button>'
+      + '<button type="button" class="secondary' + (gamesMode ? " is-on" : "") + '" data-action="mode" data-mode="games" aria-pressed="' + (gamesMode ? "true" : "false") + '">Games each</button>'
+      + "</div>"
       + '<div class="fields">'
       + '<div class="field"><label for="night-date">Date</label>'
       + '<input id="night-date" type="date" value="' + esc(state.date) + '"></div>'
-      + '<div class="field"><label for="rounds">Rounds</label>'
-      + '<input id="rounds" type="number" inputmode="numeric" min="1" max="30" value="' + esc(state.roundsRequested) + '"></div>'
+      + lengthField
       + '<div class="field"><label for="boards">Boards</label>'
       + '<input id="boards" type="number" inputmode="numeric" min="1" max="8" value="' + esc(state.boards) + '"></div>'
       + "</div>"
       + '<button type="button" class="primary-block" data-action="generate"' + (present.length < 4 ? " disabled" : "") + ">"
       + label + "</button>"
-      + '<p class="hint spaced">Default is 10 rounds. Each round is one leg of 601 per player, or a bye when the numbers aren’t a multiple of 4. '
+      + '<a class="screen-link" href="socialdarts.html?view=board" target="social-board">Big screen</a>'
+      + '<p class="hint spaced">' + hint
       + present.length + (present.length === 1 ? " player is" : " players are") + " ticked.</p>"
       + "</section>";
   }
@@ -313,7 +392,7 @@
       html += '<div class="banner" role="status">' + esc(state.schedule.message) + "</div>";
     }
     if (drawIsStale()) {
-      html += '<div class="banner quiet" role="status">Who’s here, or the number of rounds, has changed. Regenerate to build a new draw. Scores stay until you do.</div>';
+      html += '<div class="banner quiet" role="status">Who’s here, or the night settings, have changed. Regenerate to build a new draw. Scores stay until you do.</div>';
     }
     if (!state.schedule && presentNames().length < 4) {
       html += '<div class="banner quiet">Tick at least 4 players to make a doubles match.</div>';
@@ -360,6 +439,26 @@
         + '<p class="hint spaced">Sorted by points, then wins, then name. P is games scored, not byes. A bye counts on the board once that round is fully scored, and it adds 0 points.</p>';
     }
     return '<section class="card" id="leaderboard"><h2>Leaderboard</h2>' + body + "</section>";
+  }
+
+  function progressionCard() {
+    if (!state.schedule || !state.schedule.rounds.length) return "";
+    var rows = SCHED.progression(state.schedule, state.results);
+    var head = state.schedule.rounds.map(function (_, i) {
+      return "<th>R" + (i + 1) + "</th>";
+    }).join("");
+    var body = rows.map(function (row) {
+      var cells = row.cells.map(function (cell) {
+        var cls = cell.text === "BYE" ? "bye" : (cell.text === "–" ? "pending" : "pts");
+        return '<td class="' + cls + '">' + esc(cell.text) + "</td>";
+      }).join("");
+      return "<tr><th>" + esc(row.name) + '</th><td class="total">' + row.total + "</td>" + cells + "</tr>";
+    }).join("");
+    return ''
+      + '<section class="card" id="progression"><h2>Points by round</h2>'
+      + '<p class="hint">Each round’s points, with BYE for a sit-out (0). The total ignores games that are not scored yet.</p>'
+      + '<div class="prog-wrap"><table class="prog-table"><thead><tr><th>Player</th><th>Total</th>' + head + "</tr></thead><tbody>"
+      + body + "</tbody></table></div></section>";
   }
 
   function roundCard() {
@@ -498,12 +597,14 @@
       return;
     }
     if (state.schedule) state.seed = ((state.seed + 1) >>> 0) || 1;
-    state.schedule = SCHED.generateSchedule(present, {
-      rounds: state.roundsRequested,
+    var drawOptions = {
       boards: state.boards,
       seed: state.seed,
-      timeLimitMs: 800
-    });
+      timeLimitMs: 1500
+    };
+    if (state.scheduleMode === "games") drawOptions.games = state.gamesEach;
+    else drawOptions.rounds = state.roundsRequested;
+    state.schedule = SCHED.generateSchedule(present, drawOptions);
     state.results = {};
     state.roundFocus = 0;
     modal = null;
@@ -517,9 +618,13 @@
     var roster = loadRoster();
     var keptRounds = state.roundsRequested;
     var keptBoards = state.boards;
+    var keptMode = state.scheduleMode;
+    var keptGames = state.gamesEach;
     state = blankState(roster);
     state.roundsRequested = keptRounds;
     state.boards = keptBoards;
+    state.scheduleMode = keptMode;
+    state.gamesEach = keptGames;
     state.date = todayISO();
     modal = null;
     save();
@@ -530,6 +635,21 @@
     var button = event.target.closest("[data-action]");
     if (!button) return;
     var action = button.getAttribute("data-action");
+    if (action === "fullscreen") {
+      if (!document.fullscreenElement) {
+        var enter = document.documentElement.requestFullscreen;
+        if (enter) enter.call(document.documentElement);
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+      return;
+    }
+    if (action === "mode") {
+      state.scheduleMode = button.getAttribute("data-mode") === "games" ? "games" : "rounds";
+      save();
+      render();
+      return;
+    }
     if (action === "theme") {
       var next = !isDark();
       document.documentElement.classList.toggle("dark", next);
@@ -663,9 +783,12 @@
   function applyField(el) {
     if (el.id === "night-date") state.date = el.value || todayISO();
     if (el.id === "rounds") state.roundsRequested = clamp(parseInt(el.value, 10), 1, 30, state.roundsRequested || 10);
+    if (el.id === "games-each") state.gamesEach = clamp(parseInt(el.value, 10), 1, 30, state.gamesEach || 8);
     if (el.id === "boards") {
       state.boards = clamp(parseInt(el.value, 10), 1, 8, state.boards || 2);
-      if (state.schedule && state.schedule.rounds) state.schedule = relabel(state.schedule, state.boards);
+      if (state.schedule && state.schedule.rounds && (state.schedule.mode || "rounds") !== "games") {
+        state.schedule = relabel(state.schedule, state.boards);
+      }
     }
   }
 
@@ -682,7 +805,7 @@
       render();
       return;
     }
-    if (el.id === "night-date" || el.id === "rounds" || el.id === "boards") {
+    if (el.id === "night-date" || el.id === "rounds" || el.id === "boards" || el.id === "games-each") {
       applyField(el);
       save();
       setTimeout(render, 0);
@@ -716,7 +839,7 @@
 
   root.addEventListener("input", function (event) {
     var el = event.target;
-    if (!el || (el.id !== "night-date" && el.id !== "rounds" && el.id !== "boards")) return;
+    if (!el || (el.id !== "night-date" && el.id !== "rounds" && el.id !== "boards" && el.id !== "games-each")) return;
     applyField(el);
     save();
   });
@@ -754,4 +877,18 @@
   });
 
   render();
+  if (boardMode) {
+    var seenNight = "";
+    try { seenNight = localStorage.getItem(NIGHT_KEY) || ""; } catch (e) { seenNight = ""; }
+    setInterval(function () {
+      var raw = "";
+      try { raw = localStorage.getItem(NIGHT_KEY) || ""; } catch (e) { return; }
+      if (raw === seenNight) return;
+      seenNight = raw;
+      if (raw) {
+        try { state = sanitiseState(JSON.parse(raw), loadRoster()); } catch (e) { return; }
+      }
+      render();
+    }, 1000);
+  }
 })();
