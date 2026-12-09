@@ -72,6 +72,7 @@
       roundsRequested: 10,
       scheduleMode: "rounds",
       gamesEach: 8,
+      formatMode: "auto",
       boards: 2,
       selected: roster.slice(),
       guests: [],
@@ -97,6 +98,15 @@
     base.scheduleMode = data.scheduleMode === "games" ? "games" : "rounds";
     base.gamesEach = clamp(data.gamesEach, 1, 30, 8);
     base.boards = clamp(data.boards, 1, 8, 2);
+    if (data.formatMode === "auto" || data.formatMode === "doubles" || data.formatMode === "singles") {
+      base.formatMode = data.formatMode;
+    } else if (data.schedule && Array.isArray(data.schedule.rounds)) {
+      /* A night saved before the switch is doubles. Keep that choice so opening
+         it does not ask for a new draw just because 5–7 players now default to singles. */
+      base.formatMode = data.schedule.format === "singles" ? "singles" : "doubles";
+    } else {
+      base.formatMode = "auto";
+    }
     base.selected = Array.isArray(data.selected)
       ? data.selected.filter(function (name) { return typeof name === "string"; })
       : base.selected;
@@ -204,9 +214,16 @@
     return a.every(function (name) { return seen[name]; });
   }
 
+  function effectiveFormat(count) {
+    if (state.formatMode === "singles" || state.formatMode === "doubles") return state.formatMode;
+    return SCHED.defaultFormat(count);
+  }
+
   function drawIsStale() {
     if (!state.schedule) return false;
     if (!sameSet(presentNames(), state.schedule.players || [])) return true;
+    var drawn = state.schedule.format === "singles" ? "singles" : "doubles";
+    if (drawn !== effectiveFormat(presentNames().length)) return true;
     var mode = state.schedule.mode || "rounds";
     if ((state.scheduleMode || "rounds") !== mode) return true;
     if (mode === "games") {
@@ -233,7 +250,7 @@
 
   function relabel(schedule, boards) {
     var count = Math.max(1, boards | 0);
-    return {
+    var next = {
       players: schedule.players,
       rounds: schedule.rounds.map(function (round) {
         return {
@@ -257,6 +274,8 @@
       limited: schedule.limited,
       message: schedule.message
     };
+    if (schedule.format) next.format = schedule.format;
+    return next;
   }
 
   function boardLabel(round, match) {
@@ -335,7 +354,8 @@
     root.innerHTML = ''
       + '<div class="tv">'
       + '<header class="tv-head">'
-      + '<div class="tv-title"><span class="tv-kicker">Bombardiers social</span>'
+      + '<div class="tv-title"><span class="tv-kicker">Bombardiers social'
+      + (schedule && schedule.format === "singles" ? " · singles" : "") + "</span>"
       + "<h1>" + esc(dateLabel(state.date) || "Social night") + "</h1></div>"
       + '<div class="tv-actions">'
       + '<span class="tv-count">' + (matchTotal ? done + "/" + matchTotal + " scored" : "Waiting for a draw") + "</span>"
@@ -427,7 +447,9 @@
       + "<div>"
       + '<div class="association-name">Balmain &amp; Districts Amateur Darts Association</div>'
       + '<h1>Social Night</h1>'
-      + '<p class="social-kicker">Bombardiers · 601, double out</p>'
+      + '<p class="social-kicker">' + (effectiveFormat(presentNames().length) === "singles"
+        ? "Bombardiers · 601 singles, double out"
+        : "Bombardiers · 601, double out") + "</p>"
       + "</div></div>"
       + '<div class="flex flex-wrap items-center gap-2 no-print">'
       + '<a class="main-site-link px-3 py-2 rounded-2xl border" href="index.html">← Newclear</a>'
@@ -440,11 +462,16 @@
   }
 
   function rulesCard() {
+    var singles = effectiveFormat(presentNames().length) === "singles";
+    var lede = singles
+      ? "Everyone plays singles. Each match is one player against another, and opponents change through the night. Several boards can run at once. A bye is only there so the numbers work, and it scores nothing."
+      : "Everyone plays doubles. Partners rotate, and nobody pairs with the same person twice. Several boards can run at once. A bye is only there so the numbers work, and it scores nothing.";
     return ''
       + '<section class="card">'
       + '<h2>' + esc(dateLabel(state.date) || "Tonight") + "</h2>"
-      + '<p class="lede">Everyone plays doubles. Partners rotate, and nobody pairs with the same person twice. Several boards can run at once. A bye is only there so the numbers work, and it scores nothing.</p>'
+      + '<p class="lede">' + lede + "</p>"
       + '<div class="rules" aria-label="Scoring">'
+      + '<span class="rule-chip">' + (singles ? "Singles" : "Doubles") + "</span>"
       + '<span class="rule-chip">Win 3</span>'
       + '<span class="rule-chip">Loss on a double 2</span>'
       + '<span class="rule-chip">Other loss 1</span>'
@@ -483,17 +510,33 @@
   function settingsCard(present) {
     var label = state.schedule && state.schedule.rounds.length ? "Regenerate draw" : "Generate draw";
     var gamesMode = state.scheduleMode === "games";
+    var format = effectiveFormat(present.length);
+    var singles = format === "singles";
+    var auto = SCHED.defaultFormat(present.length);
+    var minPlayers = singles ? 2 : 4;
     var lengthField = gamesMode
       ? '<div class="field"><label for="games-each">Games each</label>'
         + '<input id="games-each" type="number" inputmode="numeric" min="1" max="30" value="' + esc(state.gamesEach) + '"></div>'
       : '<div class="field"><label for="rounds">Rounds</label>'
         + '<input id="rounds" type="number" inputmode="numeric" min="1" max="30" value="' + esc(state.roundsRequested) + '"></div>';
     var hint = gamesMode
-      ? "Everyone plays this many games. Extra rounds cover byes and a short board count. Partners still never repeat. "
-      : "Default is 10 rounds. Each round is one leg of 601 per player, or a bye when the numbers aren’t a multiple of 4. ";
+      ? (singles
+        ? "Everyone plays this many games. Extra rounds cover byes and a short board count. Opponents repeat only when a fresh one isn’t free. "
+        : "Everyone plays this many games. Extra rounds cover byes and a short board count. Partners still never repeat. ")
+      : (singles
+        ? "Default is 10 rounds. Each round is one leg of 601 per player, or a bye when the numbers are odd. "
+        : "Default is 10 rounds. Each round is one leg of 601 per player, or a bye when the numbers aren’t a multiple of 4. ");
+    var formatHint = format === auto
+      ? "5, 6 or 7 players start as singles, so a second board isn’t left empty. 8 or more stay doubles."
+      : "Switched by hand for this night. The default for " + present.length + " is " + auto + ".";
     return ''
       + '<section class="card no-print">'
       + '<h2>The night</h2>'
+      + '<div class="text-actions" role="group" aria-label="Doubles or singles">'
+      + '<button type="button" class="secondary' + (singles ? "" : " is-on") + '" data-action="format" data-format="doubles" aria-pressed="' + (singles ? "false" : "true") + '">Doubles</button>'
+      + '<button type="button" class="secondary' + (singles ? " is-on" : "") + '" data-action="format" data-format="singles" aria-pressed="' + (singles ? "true" : "false") + '">Singles</button>'
+      + "</div>"
+      + '<p class="hint">' + formatHint + "</p>"
       + '<div class="text-actions" role="group" aria-label="How to build the night">'
       + '<button type="button" class="secondary' + (gamesMode ? "" : " is-on") + '" data-action="mode" data-mode="rounds" aria-pressed="' + (gamesMode ? "false" : "true") + '">By rounds</button>'
       + '<button type="button" class="secondary' + (gamesMode ? " is-on" : "") + '" data-action="mode" data-mode="games" aria-pressed="' + (gamesMode ? "true" : "false") + '">Games each</button>'
@@ -505,7 +548,7 @@
       + '<div class="field"><label for="boards">Boards</label>'
       + '<input id="boards" type="number" inputmode="numeric" min="1" max="8" value="' + esc(state.boards) + '"></div>'
       + "</div>"
-      + '<button type="button" class="primary-block" data-action="generate"' + (present.length < 4 ? " disabled" : "") + ">"
+      + '<button type="button" class="primary-block" data-action="generate"' + (present.length < minPlayers ? " disabled" : "") + ">"
       + label + "</button>"
       + '<p class="hint spaced">' + hint
       + present.length + (present.length === 1 ? " player is" : " players are") + " ticked.</p>"
@@ -594,8 +637,12 @@
     if (drawIsStale()) {
       html += '<div class="banner quiet" role="status">Who’s here, or the night settings, have changed. Regenerate to build a new draw. Scores stay until you do.</div>';
     }
-    if (!state.schedule && presentNames().length < 4) {
-      html += '<div class="banner quiet">Tick at least 4 players to make a doubles match.</div>';
+    var format = effectiveFormat(presentNames().length);
+    var minPlayers = format === "singles" ? 2 : 4;
+    if (!state.schedule && presentNames().length < minPlayers) {
+      html += format === "singles"
+        ? '<div class="banner quiet">Tick at least 2 players to make a singles match.</div>'
+        : '<div class="banner quiet">Tick at least 4 players to make a doubles match.</div>';
     }
     return html;
   }
@@ -700,13 +747,17 @@
     var onDouble = !!(result && result.onDouble);
     var homeClass = winner === "home" ? "winner" : (winner === "away" ? "loser" : "");
     var awayClass = winner === "away" ? "winner" : (winner === "home" ? "loser" : "");
+    var singles = match.home.length === 1 && match.away.length === 1;
     var losePts = winner ? (onDouble ? 2 : 1) : null;
     var note = winner
-      ? "Winners 3 · losers " + losePts
-      : "Tap the winning pair";
+      ? (singles ? "Winner 3 · loser " + losePts : "Winners 3 · losers " + losePts)
+      : (singles ? "Tap the winner" : "Tap the winning pair");
+    var doubleLabel = singles
+      ? (onDouble ? "Loser was on a double" : "Loser was on a double?")
+      : (onDouble ? "Losers were on a double" : "Losers were on a double?");
     var toggle = winner
       ? '<button type="button" class="double-toggle' + (onDouble ? " on" : "") + '" data-action="toggle-double" data-round="' + rIndex + '" data-match="' + mIndex + '" aria-pressed="' + (onDouble ? "true" : "false") + '">'
-        + (onDouble ? "Losers were on a double" : "Losers were on a double?")
+        + doubleLabel
         + "</button>"
         + '<button type="button" class="textish" data-action="clear-result" data-round="' + rIndex + '" data-match="' + mIndex + '">Clear</button>'
       : "";
@@ -746,7 +797,8 @@
         } else {
           var winners = (result.winner === "home" ? match.home : match.away).join(" & ");
           var losers = (result.winner === "home" ? match.away : match.home).join(" & ");
-          text = esc(winners) + " beat " + esc(losers) + (result.onDouble ? " (losers on a double)" : "");
+          var doubleNote = state.schedule.format === "singles" ? " (loser on a double)" : " (losers on a double)";
+          text = esc(winners) + " beat " + esc(losers) + (result.onDouble ? doubleNote : "");
         }
         return "<p>" + esc(boardLabel(round, match)) + ": " + text + "</p>";
       }).join("");
@@ -756,7 +808,8 @@
     return ''
       + '<section class="print-only print-sheet">'
       + "<h2>Bombardiers Social · " + esc(dateLabel(state.date)) + "</h2>"
-      + "<p>601, double out. Win 3 · loss on a double 2 · other loss 1 · bye 0.</p>"
+      + "<p>" + (state.schedule.format === "singles" ? "601 singles, double out" : "601, double out")
+      + ". Win 3 · loss on a double 2 · other loss 1 · bye 0.</p>"
       + '<div class="print-prizes"><h3>Prizes</h3><p>' + esc(prizePlain(rows)).replace(/\n/g, "<br>") + "</p></div>"
       + rounds
       + "</section>";
@@ -788,7 +841,8 @@
 
   function generate(force) {
     var present = presentNames();
-    if (present.length < 4) {
+    var format = effectiveFormat(present.length);
+    if (present.length < (format === "singles" ? 2 : 4)) {
       render();
       return;
     }
@@ -801,7 +855,8 @@
     var drawOptions = {
       boards: state.boards,
       seed: state.seed,
-      timeLimitMs: 1500
+      timeLimitMs: 1500,
+      format: format
     };
     if (state.scheduleMode === "games") drawOptions.games = state.gamesEach;
     else drawOptions.rounds = state.roundsRequested;
@@ -892,6 +947,14 @@
     }
     if (action === "mode") {
       state.scheduleMode = button.getAttribute("data-mode") === "games" ? "games" : "rounds";
+      save();
+      render();
+      return;
+    }
+    if (action === "format") {
+      var picked = button.getAttribute("data-format") === "singles" ? "singles" : "doubles";
+      var autoFormat = SCHED.defaultFormat(presentNames().length);
+      state.formatMode = picked === autoFormat ? "auto" : picked;
       save();
       render();
       return;
