@@ -1,6 +1,6 @@
 /* Bombardiers social-night scheduler.
-   Pure logic: unique partners, fair byes, opponent spread.
-   Works in the browser (window.SocialDartsSchedule) and in Node. */
+   Pure logic: doubles with unique partners, or singles with spread opponents.
+   Fair byes either way. Works in the browser (window.SocialDartsSchedule) and in Node. */
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
@@ -516,6 +516,355 @@
     return out;
   }
 
+  /* 5, 6 and 7 players cannot fill two doubles boards (a match needs 4).
+     Singles puts a game on each board. 4 is one full doubles match, and 8 or
+     more fill both boards, so those stay doubles unless the organiser switches. */
+  function defaultFormat(playerCount) {
+    var n = playerCount | 0;
+    if (n >= 5 && n <= 7) return "singles";
+    return "doubles";
+  }
+
+  /* One round-robin cycle. Odd counts bye one player; even counts sit nobody out.
+     Every pair meets exactly once across the cycle. */
+  function singlesCycle(n) {
+    if (n % 2 === 1) {
+      var rounds = [];
+      for (var r = 0; r < n; r++) {
+        var pairs = [];
+        for (var k = 1; k <= (n - 1) / 2; k++) {
+          pairs.push([(r + k) % n, (r + n - k) % n]);
+        }
+        rounds.push({ byes: [r], pairs: pairs });
+      }
+      return rounds;
+    }
+    return oneFactorization(n).map(function (pairs) {
+      return { byes: [], pairs: pairs };
+    });
+  }
+
+  /* Repeat the cycle until `target` rounds. A rotated, relabelled cycle keeps
+     byes and repeat opponents within one of each other. */
+  function singlesCircle(n, target, seed) {
+    var rng = mulberry32(seed);
+    var perm = shuffle(Array.from({ length: n }, function (_, i) { return i; }), rng);
+    var cycle = singlesCycle(n);
+    var start = Math.floor(rng() * cycle.length);
+    var rounds = [];
+    for (var r = 0; r < target; r++) {
+      var item = cycle[(start + r) % cycle.length];
+      var pairs = item.pairs.map(function (p) {
+        var home = perm[p[0]];
+        var away = perm[p[1]];
+        return rng() < 0.5 ? [home, away] : [away, home];
+      });
+      rounds.push({
+        byes: item.byes.map(function (id) { return perm[id]; }),
+        pairs: shuffle(pairs, rng)
+      });
+    }
+    return rounds;
+  }
+
+  /* Lowest-max matching. Ties follow `rank` so the draw stays stable for a seed. */
+  function pairSingles(ids, opp, rank) {
+    if (!ids.length) return [];
+    var highest = 0;
+    var i, j;
+    for (i = 0; i < ids.length; i++) {
+      for (j = i + 1; j < ids.length; j++) {
+        if (opp[ids[i]][ids[j]] > highest) highest = opp[ids[i]][ids[j]];
+      }
+    }
+    function search(limit) {
+      var order = ids.slice().sort(function (a, b) { return rank[a] - rank[b]; });
+      var used = {};
+      var pairs = [];
+      var nodes = 0;
+      var budget = ids.length <= 8 ? 100000 : 20000;
+      function rec() {
+        if (++nodes > budget) return false;
+        var a = -1;
+        for (var k = 0; k < order.length; k++) {
+          if (!used[order[k]]) { a = order[k]; break; }
+        }
+        if (a < 0) return true;
+        used[a] = 1;
+        var cands = [];
+        for (var c = 0; c < order.length; c++) {
+          var b = order[c];
+          if (!used[b] && opp[a][b] <= limit) cands.push(b);
+        }
+        cands.sort(function (x, y) {
+          if (opp[a][x] !== opp[a][y]) return opp[a][x] - opp[a][y];
+          return rank[x] - rank[y];
+        });
+        for (c = 0; c < cands.length; c++) {
+          used[cands[c]] = 1;
+          pairs.push([a, cands[c]]);
+          if (rec()) return true;
+          pairs.pop();
+          used[cands[c]] = 0;
+          if (nodes > budget) break;
+        }
+        used[a] = 0;
+        return false;
+      }
+      return rec() ? pairs : null;
+    }
+    for (var limit = 0; limit <= highest; limit++) {
+      var found = search(limit);
+      if (found) return found;
+    }
+    var left = ids.slice().sort(function (a, b) { return rank[a] - rank[b]; });
+    var fallback = [];
+    while (left.length) {
+      var a = left.shift();
+      var best = 0;
+      var bestCost = Infinity;
+      for (i = 0; i < left.length; i++) {
+        var cost = opp[a][left[i]] * 1000 + rank[left[i]];
+        if (cost < bestCost) { bestCost = cost; best = i; }
+      }
+      fallback.push([a, left[best]]);
+      left.splice(best, 1);
+    }
+    return fallback;
+  }
+
+  function matchingCost(pairs, opp) {
+    var max = 0;
+    var sum = 0;
+    for (var i = 0; i < pairs.length; i++) {
+      var cost = opp[pairs[i][0]][pairs[i][1]];
+      sum += cost;
+      if (cost > max) max = cost;
+    }
+    return max * 1000 + sum;
+  }
+
+  /* Sit the players with the fewest byes, and among the fair choices pick the
+     one whose game repeats the fewest opponents. */
+  function chooseSinglesRound(n, playCount, byeCount, opp, rank) {
+    var sitCount = n - playCount;
+    var minBye = Infinity;
+    var i;
+    for (i = 0; i < n; i++) if (byeCount[i] < minBye) minBye = byeCount[i];
+    var atMin = [];
+    var atNext = [];
+    for (i = 0; i < n; i++) {
+      if (byeCount[i] === minBye) atMin.push(i);
+      else if (byeCount[i] === minBye + 1) atNext.push(i);
+    }
+    var sitterSets;
+    if (atMin.length >= sitCount) sitterSets = combinations(atMin, sitCount);
+    else sitterSets = combinations(atNext, sitCount - atMin.length).map(function (extra) {
+      return atMin.concat(extra);
+    });
+    if (!sitterSets.length) {
+      var order = [];
+      for (i = 0; i < n; i++) order.push(i);
+      order.sort(function (a, b) {
+        if (byeCount[a] !== byeCount[b]) return byeCount[a] - byeCount[b];
+        return rank[a] - rank[b];
+      });
+      sitterSets = [order.slice(0, sitCount)];
+    }
+    if (sitterSets.length > 80) {
+      sitterSets.sort(function (a, b) {
+        var as = 0;
+        var bs = 0;
+        for (i = 0; i < a.length; i++) as += rank[a[i]];
+        for (i = 0; i < b.length; i++) bs += rank[b[i]];
+        return as - bs;
+      });
+      sitterSets = sitterSets.slice(0, 80);
+    }
+    var best = null;
+    var bestKey = Infinity;
+    for (var s = 0; s < sitterSets.length; s++) {
+      var sit = sitterSets[s];
+      var skip = {};
+      for (i = 0; i < sit.length; i++) skip[sit[i]] = 1;
+      var playing = [];
+      for (i = 0; i < n; i++) if (!skip[i]) playing.push(i);
+      var pairs = pairSingles(playing, opp, rank);
+      if (!pairs || pairs.length * 2 !== playing.length) continue;
+      var key = matchingCost(pairs, opp) * 10000;
+      for (i = 0; i < sit.length; i++) key += rank[sit[i]];
+      if (key < bestKey) {
+        bestKey = key;
+        best = { byes: sit.slice(), pairs: pairs };
+      }
+    }
+    return best;
+  }
+
+  /* Games-each singles. One match per board. Byes stay fair, and opponents
+     repeat only when every fair grouping would repeat one. */
+  function buildSinglesGamesDraw(n, goal, maxMatches, seed, deadline) {
+    var opp = emptyMatrix(n);
+    var played = new Uint16Array(n);
+    var byeCount = new Uint16Array(n);
+    var rng = mulberry32(seed);
+    var perm = shuffle(Array.from({ length: n }, function (_, i) { return i; }), rng);
+    var rank = new Array(n);
+    for (var i = 0; i < n; i++) rank[perm[i]] = i;
+    var rounds = [];
+    var slots = Math.min(maxMatches, Math.floor(n / 2)) * 2;
+    var guard = 0;
+
+    function minPlayed() {
+      var min = Infinity;
+      for (var p = 0; p < n; p++) if (played[p] < min) min = played[p];
+      return min === Infinity ? 0 : min;
+    }
+
+    /* Prefer a full board that still pairs fresh opponents. A shorter round
+       wins when the only way to fill another board is to sit two players who
+       still need a game, or to repeat an opponent. */
+    function pickRound() {
+      var best = null;
+      var bestKey = null;
+      for (var play = 2; play <= slots; play += 2) {
+        var chosen = chooseSinglesRound(n, play, byeCount, opp, rank);
+        if (!chosen) continue;
+        var extras = 0;
+        for (var m = 0; m < chosen.pairs.length; m++) {
+          if (played[chosen.pairs[m][0]] >= goal) extras++;
+          if (played[chosen.pairs[m][1]] >= goal) extras++;
+        }
+        var key = [matchingCost(chosen.pairs, opp), extras, -play];
+        if (!bestKey || key[0] < bestKey[0] || (key[0] === bestKey[0] && key[1] < bestKey[1])
+          || (key[0] === bestKey[0] && key[1] === bestKey[1] && key[2] < bestKey[2])) {
+          best = chosen;
+          bestKey = key;
+        }
+      }
+      return best;
+    }
+
+    while (minPlayed() < goal && guard++ < n * goal + 2) {
+      if (Date.now() > deadline) break;
+      var chosen = pickRound();
+      if (!chosen) break;
+      for (var m = 0; m < chosen.pairs.length; m++) {
+        var a = chosen.pairs[m][0];
+        var b = chosen.pairs[m][1];
+        if ((rank[a] + rank[b] + rounds.length) % 2) chosen.pairs[m] = [b, a];
+        opp[a][b]++;
+        opp[b][a]++;
+        played[a]++;
+        played[b]++;
+      }
+      for (var s = 0; s < chosen.byes.length; s++) byeCount[chosen.byes[s]]++;
+      rounds.push({ byes: chosen.byes, pairs: chosen.pairs });
+    }
+    return { rounds: rounds, minPlayed: minPlayed() };
+  }
+
+  function singlesMessage(n, requested, built) {
+    if (n < 2) return "At least 2 players are needed for a singles match.";
+    if (built >= requested) return null;
+    return "Scheduled " + built + " of " + requested + " singles rounds.";
+  }
+
+  function generateSinglesSchedule(players, options) {
+    options = options || {};
+    var names = (players || []).slice();
+    var n = names.length;
+    var boards = Math.max(1, options.boards | 0 || 1);
+    var seed = (options.seed == null ? 1 : options.seed) >>> 0;
+    if (!seed) seed = 1;
+    var cycle = n >= 2 ? (n % 2 === 0 ? n - 1 : n) : 0;
+
+    if (options.games) {
+      var games = Math.max(1, options.games | 0 || 1);
+      var timeLimitMs = options.timeLimitMs == null ? 1200 : options.timeLimitMs;
+      if (n < 2) {
+        return {
+          players: names,
+          rounds: [],
+          requestedRounds: 0,
+          gamesEach: games,
+          mode: "games",
+          format: "singles",
+          boards: boards,
+          seed: seed,
+          upperBound: 0,
+          limited: true,
+          message: singlesMessage(n, games, 0)
+        };
+      }
+      var maxMatches = Math.min(boards, Math.floor(n / 2));
+      var built = buildSinglesGamesDraw(n, games, maxMatches, seed, Date.now() + timeLimitMs);
+      var minPlayed = built.minPlayed;
+      var gameLimited = minPlayed < games;
+      return {
+        players: names,
+        rounds: toNamedSingles(built.rounds, names, boards),
+        requestedRounds: built.rounds.length,
+        gamesEach: games,
+        mode: "games",
+        format: "singles",
+        boards: boards,
+        seed: seed,
+        upperBound: Math.max(0, n - 1),
+        limited: gameLimited,
+        message: gameLimited
+          ? games + " games each isn’t possible. The fewest anyone plays is " + minPlayed + "."
+          : null
+      };
+    }
+
+    var requested = Math.max(0, options.rounds | 0 || 0);
+    if (n < 2 || requested === 0) {
+      return {
+        players: names,
+        rounds: [],
+        requestedRounds: requested,
+        mode: "rounds",
+        format: "singles",
+        boards: boards,
+        seed: seed,
+        upperBound: cycle,
+        limited: n < 2 && requested > 0,
+        message: n < 2 && requested > 0 ? singlesMessage(n, requested, 0) : null
+      };
+    }
+    var indexed = singlesCircle(n, requested, seed);
+    return {
+      players: names,
+      rounds: toNamedSingles(indexed, names, boards),
+      requestedRounds: requested,
+      mode: "rounds",
+      format: "singles",
+      boards: boards,
+      seed: seed,
+      upperBound: cycle,
+      limited: indexed.length < requested,
+      message: singlesMessage(n, requested, indexed.length)
+    };
+  }
+
+  function toNamedSingles(rounds, players, boards) {
+    var boardCount = Math.max(1, boards | 0 || 1);
+    return rounds.map(function (round) {
+      return {
+        byes: round.byes.map(function (idx) { return players[idx]; }),
+        matches: round.pairs.map(function (pair, i) {
+          return {
+            board: (i % boardCount) + 1,
+            wave: Math.floor(i / boardCount) + 1,
+            home: [players[pair[0]]],
+            away: [players[pair[1]]]
+          };
+        })
+      };
+    });
+  }
+
   function toNamed(rounds, players, boards) {
     var boardCount = Math.max(1, boards | 0 || 1);
     return rounds.map(function (round) {
@@ -721,6 +1070,7 @@
 
   function generateSchedule(players, options) {
     options = options || {};
+    if (options.format === "singles") return generateSinglesSchedule(players, options);
     var names = (players || []).slice();
     if (options.games) return generateGamesSchedule(names, options);
     var requested = Math.max(0, options.rounds | 0 || 0);
@@ -885,9 +1235,10 @@
   function formatResultsText(schedule, results, meta) {
     meta = meta || {};
     var lines = [];
+    var singlesNight = schedule && schedule.format === "singles";
     lines.push("Bombardiers Social");
-    if (meta.dateLabel) lines.push(meta.dateLabel + " · 601, double out");
-    else lines.push("601, double out");
+    var kind = singlesNight ? "601 singles, double out" : "601, double out";
+    lines.push(meta.dateLabel ? meta.dateLabel + " · " + kind : kind);
     lines.push("Win 3 · loss on a double 2 · other loss 1 · bye 0");
     lines.push("");
     var rows = scoreNight(schedule, results);
@@ -918,7 +1269,9 @@
         }
         var winners = (result.winner === "home" ? match.home : match.away).join(" & ");
         var losers = (result.winner === "home" ? match.away : match.home).join(" & ");
-        var note = result.onDouble ? " (losers on a double)" : "";
+        var note = result.onDouble
+          ? (singlesNight ? " (loser on a double)" : " (losers on a double)")
+          : "";
         lines.push(board + ": " + winners + " beat " + losers + note);
       });
       if (round.byes.length) lines.push("Byes: " + round.byes.join(", "));
@@ -1062,6 +1415,7 @@
     LEGACY_ROSTERS: LEGACY_ROSTERS,
     resolveRoster: resolveRoster,
     upperBound: upperBound,
+    defaultFormat: defaultFormat,
     generateSchedule: generateSchedule,
     scoreNight: scoreNight,
     progression: progression,
