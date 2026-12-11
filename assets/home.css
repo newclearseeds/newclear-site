@@ -330,8 +330,9 @@ section[id] {
         #070b14;
 }
 
-/* Wallpaper sits on the right so the baked-in wordmark stays off the headline.
-   A left scrim keeps the copy on the same near-black field as the rest of the theme. */
+/* Atom wallpaper sits on the right. The file is already cropped to the left of
+   the baked-in "Newclear Computing" wordmark, so it does not repeat the header
+   logo. A short left scrim blends the panel into the headline's near-black field. */
 .hero-media {
     position: absolute;
     top: 0;
@@ -352,9 +353,8 @@ section[id] {
 
 .hero-media img {
     object-fit: cover;
-    /* Right-align so the baked-in wordmark, which occupies the left of the
-       source, stays outside this panel. Bias upward to keep her face in frame. */
-    object-position: right 30%;
+    /* Atom is centred in the portrait crop. Keep it in the middle of the panel. */
+    object-position: center center;
 }
 
 .hero-media::after {
@@ -362,8 +362,8 @@ section[id] {
     position: absolute;
     inset: 0;
     background:
-        linear-gradient(90deg, #070b14 0%, rgba(7, 11, 20, 0.72) 10%, rgba(7, 11, 20, 0.2) 24%, rgba(7, 11, 20, 0) 40%),
-        linear-gradient(180deg, rgba(7, 11, 20, 0.4) 0%, rgba(7, 11, 20, 0) 16%, rgba(7, 11, 20, 0) 76%, #070b14 100%);
+        linear-gradient(90deg, #070b14 0%, rgba(7, 11, 20, 0.62) 6%, rgba(7, 11, 20, 0.16) 14%, rgba(7, 11, 20, 0) 24%),
+        linear-gradient(180deg, rgba(7, 11, 20, 0.45) 0%, rgba(7, 11, 20, 0) 12%, rgba(7, 11, 20, 0) 84%, #070b14 100%);
 }
 
 .hero-layout {
@@ -1010,15 +1010,17 @@ footer {
         position: relative;
         inset: auto;
         width: 100%;
-        height: min(52vw, 280px);
+        /* Match the mobile crop (1064×660) so the atom stays whole on portrait screens. */
+        height: auto;
+        aspect-ratio: 1064 / 660;
     }
 
     .hero-media img {
-        object-position: 58% 18%;
+        object-position: center center;
     }
 
     .hero-media::after {
-        background: linear-gradient(180deg, rgba(7, 11, 20, 0.12) 40%, #070b14 100%);
+        background: linear-gradient(180deg, rgba(7, 11, 20, 0.28) 0%, rgba(7, 11, 20, 0) 14%, rgba(7, 11, 20, 0) 78%, #070b14 100%);
     }
 
     .hero-layout {
@@ -1142,7 +1144,8 @@ footer {
     }
 
     .hero-media {
-        height: 232px;
+        height: auto;
+        aspect-ratio: 1064 / 660;
     }
 
     .hero-copy .cta-button {
